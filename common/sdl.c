@@ -1,0 +1,590 @@
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <SDL.h>
+#include <getopt.h>
+#include "u2gl.h"
+#include "graphics.h"
+
+static SDL_Window *window;
+static SDL_GLContext context;
+
+char *argv0;
+int window_width = 1280;		/* VGA 640x480 doubled */
+int window_height = 960;
+static int frame_dump = 0;
+static int vga = 0;			/* -v: the original VGA resolution */
+static int fullscreen = 0;		/* -f, or toggled with Cmd+F, Alt+Return */
+static int size_given = 0;
+static void (*skip_hook)(int);		/* the arrow keys, in the demo */
+
+/* The demo clock: the performance counter (plus clock_offset once -t's
+   time is reached), or while fast, vclock */
+static int fast;			/* -u, or -t until fast_until */
+static double fast_secs;		/* -t */
+static Uint64 fast_until;
+static Uint64 vclock;
+static Uint64 clock_offset;		/* (wraps around: a signed difference) */
+static Uint64 clock_start;
+static Uint64 last_swap;
+
+/* For record.sh (tools/screcord.swift): with SR_RECORD_WAIT the demo
+   waits, the window black, until SIGUSR1 says the recording has started;
+   SR_TIMELOG names a file for each frame's wall and demo times (seconds
+   from then and from the demo's start) */
+static volatile sig_atomic_t record_go;
+static FILE *timelog;
+static Uint64 wall_start;
+
+static void dump_frame(void);
+
+static void on_record(int sig)
+{
+	(void)sig;
+	record_go = 1;
+}
+
+/* the window up and black until the signal (10 seconds at most) */
+static void wait_for_recording(void)
+{
+	int i;
+
+	signal(SIGUSR1, on_record);
+	for (i = 0; i < 1000 && !record_go; i++) {
+		SDL_PumpEvents();
+		glClearColor(0, 0, 0, 1);
+		glClear(GL_COLOR_BUFFER_BIT);
+		SDL_GL_SwapWindow(window);
+		SDL_Delay(10);
+	}
+	if (!record_go)
+		fprintf(stderr, "second: no word that the recording started\n");
+}
+
+static void close_window(void)
+{
+	if (context)
+		SDL_GL_DeleteContext(context);
+	if (window)
+		SDL_DestroyWindow(window);
+
+	context = NULL;
+	window = NULL;
+}
+
+extern char *optarg;
+
+#define OPTIONS "dfs:t:uv"
+static int parse_options(int argc, char **argv)
+{
+	int o;
+
+	while ((o = getopt(argc, argv, OPTIONS)) != -1) {
+		switch (o) {
+		case 'd':
+			frame_dump = 1;
+			break;
+		case 'f':
+			fullscreen = 1;
+			break;
+		case 'v':
+			vga = 1;
+			break;
+		case 'u':
+			fast = 1;
+			fast_secs = 0;
+			break;
+		case 't':
+			fast = 1;
+			fast_secs = atof(optarg);
+			if (fast_secs <= 0)
+				return -1;
+			break;
+		case 's':
+			if ((strtok(optarg, "x"))) {
+				window_width = atoi(optarg);
+				window_height = atoi(strtok(NULL, ""));
+				size_given = 1;
+				printf("window size: %dx%d\n",
+						window_width, window_height);
+			}
+			break;
+		default:
+			return -1;
+		}
+	}
+
+	return 0;
+}
+
+static void check_fast(void)
+{
+	if (fast && fast_until && vclock >= fast_until) {
+		fast = 0;
+		clock_offset = vclock - SDL_GetPerformanceCounter();
+		if (window)
+			SDL_GL_SetSwapInterval(1);
+	}
+}
+
+Uint64 demo_clock(void)
+{
+	check_fast();
+	return fast ? vclock : SDL_GetPerformanceCounter() + clock_offset;
+}
+
+Uint64 demo_clock_freq(void)
+{
+	return SDL_GetPerformanceFrequency();
+}
+
+int demo_fast(void)
+{
+	check_fast();
+	return fast;
+}
+
+void demo_wait_until(Uint64 t)
+{
+	Uint64 now = demo_clock();
+	Uint32 ms;
+
+	if (now >= t)
+		return;
+	if (fast) {
+		vclock = t;
+		return;
+	}
+	ms = (Uint32)((t - now) * 1000 / demo_clock_freq());
+	if (ms > 1)
+		SDL_Delay(ms - 1);
+	while (demo_clock() < t)
+		;
+}
+
+void demo_delay(Uint32 ms)
+{
+	if (fast)
+		vclock += demo_clock_freq() * ms / 1000;
+	else
+		SDL_Delay(ms);
+}
+
+Uint32 demo_ticks(void)
+{
+	if (!clock_start)
+		return 0;
+	return (Uint32)((demo_clock() - clock_start) * 1000 /
+							demo_clock_freq());
+}
+
+/* A loop waiting for the music or a retrace, calling nothing that waits,
+   takes no time on the virtual clock without this */
+void demo_spin(void)
+{
+	if (demo_fast())
+		vclock += demo_clock_freq() / 10000;
+}
+
+static long frames, startus, oldus = -1;
+static long adjust = 0;
+static long frameus = 1000000 / 70;
+static long deltaus;
+
+/* Back to a fresh state for the next part when the demo runs them all in
+   one window: default GL state, and frame timing that doesn't count the
+   time the previous part and this one's setup took */
+static void reset_for_part(void)
+{
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glViewport(0, 0, window_width, window_height);
+	glDisable(GL_BLEND);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_SCISSOR_TEST);
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, 0);
+	glUseProgram(0);
+	glClearColor(0, 0, 0, 1);
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+	oldus = -1;
+	adjust = 0;
+	frameus = 1000000 / 70;
+}
+
+int init_graphics(char *caption, int argc, char **argv)
+{
+	/* the demo opened the window; later parts share it */
+	if (window) {
+		SDL_SetWindowTitle(window, caption);
+		reset_for_part();
+		return 0;
+	}
+
+	argv0 = argv[0];
+
+	if (parse_options(argc, argv) < 0)
+		return -1;
+	clock_start = vclock = SDL_GetPerformanceCounter();
+	if (fast_secs > 0)
+		fast_until = clock_start + (Uint64)(fast_secs *
+							demo_clock_freq());
+
+	if (SDL_Init(SDL_INIT_VIDEO) < 0) {
+		fprintf(stderr, "error: %s\n", SDL_GetError());
+		return -1;
+	}
+
+	atexit(SDL_Quit);
+
+	SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
+	SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
+	SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+#ifndef __APPLE__
+	/* macOS uses its legacy 2.1 desktop context; see glplat.h */
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
+						SDL_GL_CONTEXT_PROFILE_ES);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
+
+	window = SDL_CreateWindow(caption, SDL_WINDOWPOS_CENTERED,
+			SDL_WINDOWPOS_CENTERED, window_width, window_height,
+			SDL_WINDOW_OPENGL |
+			(fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
+	if (window == NULL) {
+		fprintf(stderr, "error: %s\n", SDL_GetError());
+		return -1;
+	}
+
+	context = SDL_GL_CreateContext(window);
+	if (context == NULL) {
+		fprintf(stderr, "error: %s\n", SDL_GetError());
+		close_window();
+		return -1;
+	}
+
+	SDL_GL_SetSwapInterval(fast ? 0 : 1);
+	atexit(close_window);
+	/* full screen: the parts render at the largest 4:3 size that fits what
+	   the window can draw (below a notch), or at -s's, shown centered */
+	if (fullscreen && !size_given) {
+		int dw, dh;
+
+		SDL_GL_GetDrawableSize(window, &dw, &dh);
+		if (dw > 0 && dh > 0) {
+			window_height = dh;
+			window_width = dh * 4 / 3;
+			if (window_width > dw) {
+				window_width = dw;
+				window_height = dw * 3 / 4;
+			}
+		}
+	}
+	/* (a part that never sets it would get the whole screen's) */
+	glViewport(0, 0, window_width, window_height);
+	if (fullscreen)
+		SDL_ShowCursor(SDL_DISABLE);
+
+	if (getenv("SR_RECORD_WAIT"))
+		wait_for_recording();
+	if (getenv("SR_TIMELOG"))
+		timelog = fopen(getenv("SR_TIMELOG"), "w");
+	/* the demo starts now */
+	wall_start = clock_start = vclock = SDL_GetPerformanceCounter();
+	if (fast_secs > 0)
+		fast_until = clock_start + (Uint64)(fast_secs *
+							demo_clock_freq());
+
+	return 0;
+}
+
+
+void set_fps(float fps)
+{
+	frameus = 1000000 / fps;
+}
+
+/* When the window is bigger than the parts' size (full screen), the parts
+   still draw window_width x window_height in the bottom left corner of the
+   back buffer: present_scaled shows that centered, scaled to fit, the rest
+   black, and after the swap restore_corner puts the frame back in the
+   corner at its size, for the parts that draw over their last frame (U2E
+   leaves its letterbox alone). Legacy GL, the state put back as it was. */
+#ifdef __APPLE__
+static GLuint scaled_tex;
+static int scaled;			/* the last frame was scaled */
+
+/* draw (copying it first from the corner) the frame at x, y, w x h */
+static void scaled_blit(int copy, int x, int y, int w, int h, int dw, int dh)
+{
+	static int tw, th;
+	GLint prog, fb, active;
+
+	glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
+	glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
+	glGetIntegerv(GL_ACTIVE_TEXTURE, &active);
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glActiveTexture(GL_TEXTURE0);
+	glPushAttrib(GL_ALL_ATTRIB_BITS);
+	glMatrixMode(GL_TEXTURE);
+	glPushMatrix();
+	glLoadIdentity();
+	glMatrixMode(GL_MODELVIEW);
+	glPushMatrix();
+	glLoadIdentity();
+	glMatrixMode(GL_PROJECTION);
+	glPushMatrix();
+	glLoadIdentity();
+	glOrtho(0, dw, 0, dh, -1, 1);
+	glUseProgram(0);
+
+	if (!scaled_tex || tw != window_width || th != window_height) {
+		if (!scaled_tex)
+			glGenTextures(1, &scaled_tex);
+		glBindTexture(GL_TEXTURE_2D, scaled_tex);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, window_width,
+				window_height, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		tw = window_width;
+		th = window_height;
+	}
+	glBindTexture(GL_TEXTURE_2D, scaled_tex);
+	if (copy)
+		glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0,
+				window_width, window_height);
+
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_BLEND);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_ALPHA_TEST);
+	glDisable(GL_LIGHTING);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glViewport(0, 0, dw, dh);
+	if (copy) {
+		glClearColor(0, 0, 0, 1);
+		glClear(GL_COLOR_BUFFER_BIT);
+	}
+	glEnable(GL_TEXTURE_2D);
+	glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+	glBegin(GL_QUADS);
+	glTexCoord2f(0, 0);
+	glVertex2i(x, y);
+	glTexCoord2f(1, 0);
+	glVertex2i(x + w, y);
+	glTexCoord2f(1, 1);
+	glVertex2i(x + w, y + h);
+	glTexCoord2f(0, 1);
+	glVertex2i(x, y + h);
+	glEnd();
+
+	glMatrixMode(GL_PROJECTION);
+	glPopMatrix();
+	glMatrixMode(GL_MODELVIEW);
+	glPopMatrix();
+	glMatrixMode(GL_TEXTURE);
+	glPopMatrix();
+	glPopAttrib();
+	glUseProgram(prog);
+	glActiveTexture(active);
+	glBindFramebuffer(GL_FRAMEBUFFER, fb);
+}
+#endif
+
+static void present_scaled(void)
+{
+#ifdef __APPLE__
+	int dw, dh, w, h;
+
+	SDL_GL_GetDrawableSize(window, &dw, &dh);
+	scaled = dw != window_width || dh != window_height;
+	if (!scaled)
+		return;
+	if ((long)dw * window_height > (long)dh * window_width) {
+		h = dh;
+		w = dh * window_width / window_height;
+	} else {
+		w = dw;
+		h = dw * window_height / window_width;
+	}
+	scaled_blit(1, (dw - w) / 2, (dh - h) / 2, w, h, dw, dh);
+#endif
+}
+
+static void restore_corner(void)
+{
+#ifdef __APPLE__
+	int dw, dh;
+
+	if (!scaled)
+		return;
+	SDL_GL_GetDrawableSize(window, &dw, &dh);
+	scaled_blit(0, 0, 0, window_width, window_height, dw, dh);
+#endif
+}
+
+static void toggle_fullscreen(void)
+{
+	fullscreen = !fullscreen;
+	SDL_SetWindowFullscreen(window,
+			fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+	if (!fullscreen)		/* the parts' size, whatever -f chose */
+		SDL_SetWindowSize(window, window_width, window_height);
+	SDL_ShowCursor(fullscreen ? SDL_DISABLE : SDL_ENABLE);
+}
+
+void swap_buffers()
+{
+	long us;
+	float fps, avg;
+
+	/* fast, a frame shown takes a 70 Hz frame of the demo clock */
+	if (demo_fast() && last_swap &&
+	    vclock < last_swap + demo_clock_freq() / 70)
+		vclock = last_swap + demo_clock_freq() / 70;
+	last_swap = demo_clock();
+	us = (long)((double)(last_swap - clock_start) * 1000000 /
+							demo_clock_freq());
+	if (timelog)
+		fprintf(timelog, "%.6f %.6f\n",
+			(double)(SDL_GetPerformanceCounter() - wall_start) /
+							demo_clock_freq(),
+			(double)(last_swap - clock_start) / demo_clock_freq());
+
+	if (oldus < 0) {
+		startus = oldus = us;
+		frames = 0;
+	}
+
+	/* (frame dumps too: the music plays in real time) */
+	deltaus = us - oldus;
+	oldus = us;
+
+	if (deltaus > 0) {
+		fps = 1000000.0 / deltaus;
+		avg = 1000.0 * frames / ((us - startus) / 1000.0);
+	} else {
+		avg = fps = 0.0;
+	}
+
+	frames++;
+
+	if (!fast || frames % 70 == 0)
+		printf("fps = %5.1f, avg = %5.1f    \r", fps, avg);
+
+	if (frame_dump)
+		dump_frame();
+	present_scaled();
+	SDL_GL_SwapWindow(window);
+	restore_corner();
+
+	/* Most parts never poll; keep the window responsive (Esc quits) */
+	poll_event();
+}
+
+int adjust_framerate()
+{
+	int num_frames;
+
+	adjust += deltaus;
+
+	num_frames = adjust / frameus;
+	//printf("deltaus=%ld  frameus=%ld  adjust=%ld  num_frames=%d\n", deltaus, frameus, adjust, num_frames);
+
+	adjust -= frameus * num_frames;
+
+	return num_frames;
+}
+
+void poll_event()
+{
+	SDL_Event event;
+
+	while (SDL_PollEvent(&event)) {
+		switch (event.type) {
+		case SDL_KEYDOWN:
+			if (event.key.keysym.sym == SDLK_ESCAPE)
+				exit(0);
+			if (window && !event.key.repeat &&
+			    ((event.key.keysym.sym == SDLK_f &&
+			      (event.key.keysym.mod & KMOD_GUI)) ||
+			     (event.key.keysym.sym == SDLK_RETURN &&
+			      (event.key.keysym.mod & KMOD_ALT))))
+				toggle_fullscreen();
+			else if (skip_hook && !event.key.repeat &&
+			    (event.key.keysym.sym == SDLK_RIGHT ||
+			     event.key.keysym.sym == SDLK_LEFT))
+				skip_hook(event.key.keysym.sym == SDLK_RIGHT ?
+									1 : -1);
+			break;
+		case SDL_QUIT:
+			exit(0);
+		}
+	}
+}
+
+int vga_look(void)
+{
+	return vga;
+}
+
+void set_skip_hook(void (*hook)(int))
+{
+	skip_hook = hook;
+}
+
+static void dump_frame(void)
+{
+	static char *buffer = NULL;
+	static int num;
+	char name[80], *src, *dest;
+	FILE *f;
+	int i;
+
+	if (buffer == NULL) {
+		//glReadBuffer(GL_BACK);
+		buffer = malloc(4 * window_width * window_height);
+		num = 0;
+	}
+
+	glReadPixels(0, 0, window_width, window_height, GL_RGBA,
+						GL_UNSIGNED_BYTE, buffer);
+	u2gl_check_error("glReadPixels");
+
+	snprintf(name, 80, "frame_%06d.raw", num++);
+	f = fopen(name, "wb");
+	if (f == NULL)
+		return;
+	
+	int bytes_in_row = window_width * 4;
+	int bytes_left = window_width * window_height * 4;
+	while (bytes_left > 0) {
+		int start_of_row = bytes_left - bytes_in_row;
+
+		src = dest = &buffer[start_of_row];
+
+		for (i = 0; i < window_width; i++) {
+			unsigned char r = *src++;
+			unsigned char g = *src++;
+			unsigned char b = *src++;
+			src++;
+
+			*dest++ = r;
+			*dest++ = g;
+			*dest++ = b;
+		}
+
+		fwrite (&buffer[start_of_row], 1, window_width * 3, f);
+		bytes_left -= bytes_in_row;
+	}
+	fclose (f);
+}
+
