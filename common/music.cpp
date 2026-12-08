@@ -5,10 +5,21 @@
 #include "xmplayer.h"
 #include "graphics.h"
 #include "music.h"
+#include "music_player.h"
 
 static xm::XMPlayer *player;
 static SDL_AudioDeviceID device;
 static int rate;
+static std::string tune;		/* the module's file name */
+
+/* For the overlay's scopes: when the audio callback handed over its last
+   buffer (performance counter) and the player's sample count after it */
+static Uint64 handed_at;
+static uint64_t handed_end;
+static int handed_frames;
+
+/* The channels muted from the overlay (1-9), for every tune */
+static unsigned muted;
 
 /* Snapshot of the replayer taken in the audio callback, read under the
    device lock */
@@ -98,6 +109,9 @@ static void audio_callback(void *, Uint8 *stream, int len)
 	now_order = player->getCurrentOrder();
 	now_row = player->getCurrentRow();
 	render((int16_t *)stream, len / 4);	/* stereo 16-bit */
+	handed_at = SDL_GetPerformanceCounter();
+	handed_end = player->getSamplesRendered();
+	handed_frames = len / 4;
 }
 
 static void catch_up(void)
@@ -209,6 +223,8 @@ int music_play(const char *name, int order, int row)
 		return -1;
 	}
 	p->reset();
+	for (int c = 0; c < p->getNumChannels() && c < 32; c++)
+		p->setChannelMuted(c, muted >> c & 1);
 	if (!p->seek(order, row))
 		fprintf(stderr, "music: %s has no order %d row %d\n",
 							name, order, row);
@@ -218,6 +234,8 @@ int music_play(const char *name, int order, int row)
 	SDL_LockAudioDevice(device);
 	old = player;
 	player = p;
+	tune = name;
+	handed_at = 0;
 	now_order = p->getCurrentOrder();
 	now_row = p->getCurrentRow();
 	ticks = 0;
@@ -284,4 +302,52 @@ long music_ticks(void)
 int music_rate(void)
 {
 	return rate;
+}
+
+void music_toggle_mute(int channel)
+{
+	if (channel < 0 || channel >= 32)
+		return;
+	muted ^= 1u << channel;
+	if (!device)
+		return;
+	SDL_LockAudioDevice(device);
+	if (player)
+		player->setChannelMuted(channel, muted >> channel & 1);
+	SDL_UnlockAudioDevice(device);
+}
+
+const xm::XMPlayer *music_lock_player(const char **name)
+{
+	*name = tune.c_str();
+	if (!device)
+		return NULL;
+	catch_up();
+	SDL_LockAudioDevice(device);
+	return player;
+}
+
+void music_unlock_player(void)
+{
+	if (device)
+		SDL_UnlockAudioDevice(device);
+}
+
+/* The buffer last handed over starts playing then (as near as we can tell),
+   so go through it on the wall clock; rendered silently while fast, it's
+   all "heard" at once */
+uint64_t music_heard_sample(void)
+{
+	uint64_t end = player->getSamplesRendered();
+	double secs;
+	int64_t heard;
+
+	if (manual || !handed_at || handed_end != end)
+		return end;
+	secs = (double)(SDL_GetPerformanceCounter() - handed_at) /
+						SDL_GetPerformanceFrequency();
+	heard = (int64_t)end - handed_frames + (int64_t)(secs * rate);
+	if (heard > (int64_t)end)
+		heard = end;
+	return heard < 0 ? 0 : heard;
 }

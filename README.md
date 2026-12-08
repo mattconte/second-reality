@@ -48,6 +48,11 @@ counts as 1/70 s, so the whole demo takes about a minute, the music following
 silently; `-t SECS` does that for the first SECS seconds, then carries on at
 normal speed with sound (`./second -t 40 techno` shows TECHNO 40 seconds
 in). Press → and ← to skip to the next or previous part, and Esc to quit.
+O shows the music overlay (with claudemod's replayer), for debugging the
+music: the replayer's order, pattern, row and tick, the order list with its
+`+++` markers, each channel's scope, VU meter, sample, note, volume, panning
+and frequency, and the pattern around the row playing; while it's up, 1 to
+8 mute and unmute channels.
 `sh record.sh` records a run to an MP4 on the Desktop; `sh record.sh -u`
 adds the music afterwards, sped up to follow the run (with rubberband and
 ffmpeg from Homebrew).

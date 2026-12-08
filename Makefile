@@ -8,8 +8,10 @@
 # where one is.
 #
 # The music plays through claudemod's replayer when it's there (CLAUDEMOD,
-# a directory with xmplayer.h and its sources). Without it, the demo runs
-# silent: common/music_stub.c keeps the music's time so the parts still sync.
+# a directory with xmplayer.h and its sources; its music overlay, O, needs
+# font5x7.h from FONT5X7, by default font5x7 beside it). Without it, the
+# demo runs silent: common/music_stub.c keeps the music's time so the parts
+# still sync.
 #
 #   make                   build everything
 #   make CLAUDEMOD=        build without the replayer, even if it's there
@@ -46,7 +48,8 @@ STB_URL		:= https://raw.githubusercontent.com/nothings/stb/master/stb_image.h
 # The music: claudemod's replayer, or the stub
 CLAUDEMOD	?= $(patsubst %/xmplayer.h,%,$(wildcard ../claudemod/xmplayer.h))
 ifneq ($(CLAUDEMOD),)
-MUSIC_OBJS	:= $(B)/common/music.o \
+FONT5X7		?= $(CLAUDEMOD)/../font5x7
+MUSIC_OBJS	:= $(B)/common/music.o $(B)/common/music_overlay.o \
 		   $(patsubst $(CLAUDEMOD)/%.cpp,$(B)/claudemod/%.o,\
 		   $(addprefix $(CLAUDEMOD)/,xmmodule.cpp modmodule.cpp \
 		   s3mmodule.cpp xmplayer.cpp))
@@ -173,10 +176,10 @@ $(B)/%.o: %.c
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(WARNINGS) $(OPTS) $(CFLAGS) -c -o $@ $<
 
-$(B)/common/music.o: common/music.cpp
+$(B)/common/music.o $(B)/common/music_overlay.o: $(B)/common/%.o: common/%.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) -I$(CLAUDEMOD) $(WARNINGS) $(OPTS) $(CFLAGS) \
-		-std=c++14 -c -o $@ $<
+	$(CXX) $(CPPFLAGS) -I$(CLAUDEMOD) -I$(FONT5X7) $(WARNINGS) $(OPTS) \
+		$(CFLAGS) -std=c++14 -c -o $@ $<
 
 $(B)/claudemod/%.o: $(CLAUDEMOD)/%.cpp
 	@mkdir -p $(@D)

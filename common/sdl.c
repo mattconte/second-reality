@@ -6,6 +6,7 @@
 #include <getopt.h>
 #include "u2gl.h"
 #include "graphics.h"
+#include "music.h"
 
 static SDL_Window *window;
 static SDL_GLContext context;
@@ -18,6 +19,7 @@ static int vga = 0;			/* -v: the original VGA resolution */
 static int fullscreen = 0;		/* -f, or toggled with Cmd+F, Alt+Return */
 static int size_given = 0;
 static void (*skip_hook)(int);		/* the arrow keys, in the demo */
+static int overlay;			/* O: the music overlay is up */
 
 /* The demo clock: the performance counter (plus clock_offset once -t's
    time is reached), or while fast, vclock */
@@ -314,7 +316,9 @@ void set_fps(float fps)
    back buffer: present_scaled shows that centered, scaled to fit, the rest
    black, and after the swap restore_corner puts the frame back in the
    corner at its size, for the parts that draw over their last frame (U2E
-   leaves its letterbox alone). Legacy GL, the state put back as it was. */
+   leaves its letterbox alone). Legacy GL, the state put back as it was.
+   The music overlay (O) goes the same way, drawn over the frame shown, so
+   the parts never see it in what they draw over. */
 #ifdef __APPLE__
 static GLuint scaled_tex;
 static int scaled;			/* the last frame was scaled */
@@ -405,7 +409,7 @@ static void present_scaled(void)
 	int dw, dh, w, h;
 
 	SDL_GL_GetDrawableSize(window, &dw, &dh);
-	scaled = dw != window_width || dh != window_height;
+	scaled = overlay || dw != window_width || dh != window_height;
 	if (!scaled)
 		return;
 	if ((long)dw * window_height > (long)dh * window_width) {
@@ -416,6 +420,8 @@ static void present_scaled(void)
 		h = dw * window_height / window_width;
 	}
 	scaled_blit(1, (dw - w) / 2, (dh - h) / 2, w, h, dw, dh);
+	if (overlay)
+		music_overlay_draw(dw, dh, SDL_GetWindowTitle(window));
 #endif
 }
 
@@ -519,6 +525,17 @@ void poll_event()
 			     (event.key.keysym.sym == SDLK_RETURN &&
 			      (event.key.keysym.mod & KMOD_ALT))))
 				toggle_fullscreen();
+			else if (window && !event.key.repeat &&
+			    event.key.keysym.sym == SDLK_o &&
+			    !(event.key.keysym.mod & (KMOD_GUI | KMOD_CTRL |
+							KMOD_ALT))) {
+				overlay = !overlay;
+				if (overlay && music_overlay_draw(0, 0, NULL) < 0)
+					overlay = 0;	/* no music, no overlay */
+			} else if (overlay && !event.key.repeat &&
+			    event.key.keysym.sym >= SDLK_1 &&
+			    event.key.keysym.sym <= SDLK_9)
+				music_toggle_mute(event.key.keysym.sym - SDLK_1);
 			else if (skip_hook && !event.key.repeat &&
 			    (event.key.keysym.sym == SDLK_RIGHT ||
 			     event.key.keysym.sym == SDLK_LEFT))

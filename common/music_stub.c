@@ -359,3 +359,17 @@ int music_rate(void)
 {
 	return playing ? RATE : 0;
 }
+
+/* No replayer, no overlay */
+int music_overlay_draw(int dw, int dh, const char *title)
+{
+	(void)dw;
+	(void)dh;
+	(void)title;
+	return -1;
+}
+
+void music_toggle_mute(int channel)
+{
+	(void)channel;
+}
