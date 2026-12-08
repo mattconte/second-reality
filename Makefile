@@ -8,10 +8,10 @@
 # where one is.
 #
 # The music plays through claudemod's replayer when it's there (CLAUDEMOD,
-# a directory with xmplayer.h and its sources; its music overlay, O, needs
-# font5x7.h from FONT5X7, by default font5x7 beside it). Without it, the
-# demo runs silent: common/music_stub.c keeps the music's time so the parts
-# still sync.
+# a directory with xmplayer.h and its sources; its music overlay, O, draws
+# with font5x7.h, the copy in common or else one in FONT5X7, by default
+# font5x7 beside claudemod). Without it, the demo runs silent:
+# common/music_stub.c keeps the music's time so the parts still sync.
 #
 #   make                   build everything
 #   make CLAUDEMOD=        build without the replayer, even if it's there
