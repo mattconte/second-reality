@@ -23,11 +23,14 @@ copy you already have, set `STB_DIR=<directory>`.
 ### Music
 
 The demo's music (`main/demo_music0.s3m` by Skaven, `demo_music1.s3m` by
-Purple Motion) is played by a module replayer that isn't published here yet.
-Without it the demo runs **silently**: `common/music_stub.c` reads the
-modules and keeps their time, so the parts still sync to where the music
-would be. If you have the replayer, `make CLAUDEMOD=<its directory>`
-builds with it.
+Purple Motion) is played by [claudemod](https://github.com/mattconte/claudemod)'s
+replayer. Clone it beside this repository and `make` finds it:
+
+    git clone https://github.com/mattconte/claudemod.git ../claudemod
+
+or set `CLAUDEMOD=<its directory>`. Without it the demo runs **silently**:
+`common/music_stub.c` reads the modules and keeps their time, so the parts
+still sync to where the music would be.
 
 ## Running
 

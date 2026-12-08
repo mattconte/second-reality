@@ -9,7 +9,7 @@
 #
 # The music plays through claudemod's replayer when it's there (CLAUDEMOD,
 # a directory with xmplayer.h and its sources; its music overlay, O, draws
-# with font5x7.h, the copy in common or else one in FONT5X7, by default
+# with font5x7.h, the copy in claudemod or else one in FONT5X7, by default
 # font5x7 beside claudemod). Without it, the demo runs silent:
 # common/music_stub.c keeps the music's time so the parts still sync.
 #
@@ -48,7 +48,7 @@ STB_URL		:= https://raw.githubusercontent.com/nothings/stb/master/stb_image.h
 # The music: claudemod's replayer, or the stub
 CLAUDEMOD	?= $(patsubst %/xmplayer.h,%,$(wildcard ../claudemod/xmplayer.h))
 ifneq ($(CLAUDEMOD),)
-FONT5X7		?= $(CLAUDEMOD)/../font5x7
+FONT5X7		?= $(firstword $(patsubst %/font5x7.h,%,$(wildcard $(CLAUDEMOD)/font5x7.h)) $(CLAUDEMOD)/../font5x7)
 MUSIC_OBJS	:= $(B)/common/music.o $(B)/common/music_overlay.o \
 		   $(patsubst $(CLAUDEMOD)/%.cpp,$(B)/claudemod/%.o,\
 		   $(addprefix $(CLAUDEMOD)/,xmmodule.cpp modmodule.cpp \
