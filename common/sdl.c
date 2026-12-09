@@ -31,7 +31,7 @@ static Uint64 clock_offset;		/* (wraps around: a signed difference) */
 static Uint64 clock_start;
 static Uint64 last_swap;
 
-/* For record.sh (tools/screcord.swift): with SR_RECORD_WAIT the demo
+/* For record.sh (../screcord): with SCRECORD_WAIT the demo
    waits, the window black, until SIGUSR1 says the recording has started;
    SR_TIMELOG names a file for each frame's wall and demo times (seconds
    from then and from the demo's start) */
@@ -292,7 +292,7 @@ int init_graphics(char *caption, int argc, char **argv)
 	if (fullscreen)
 		SDL_ShowCursor(SDL_DISABLE);
 
-	if (getenv("SR_RECORD_WAIT"))
+	if (getenv("SCRECORD_WAIT"))
 		wait_for_recording();
 	if (getenv("SR_TIMELOG"))
 		timelog = fopen(getenv("SR_TIMELOG"), "w");
