@@ -304,14 +304,15 @@ static void usage(void)
 {
 	int i;
 
-	fprintf(stderr, "usage: second [-d] [-f] [-s WxH] [-u | -t SECS] [-v] "
-			"[part]\n"
+	fprintf(stderr, "usage: second [-d] [-f] [-s WxH] [-u | -t SECS] [-p] "
+			"[-v] [part]\n"
 			"-f full screen (Cmd+F or Alt+Return toggles), -s the size\n"
-			"the parts render at, -d dump frames, -u unthrottled (silent,\n"
-			"a 70 Hz frame per frame drawn), -t SECS unthrottled for the\n"
-			"first SECS seconds, -v ALKU, PAM, BEGLOGO, PLZCUBE, TECHNO,\n"
-			"PANICEND, MNTSCRL, RAYSCRL, 3DSINFLD, JPLOGO, ENDLOGO, CRED,\n"
-			"ENDSCRL and DDSTARS at the VGA's resolution, as the original;\n"
+			"the parts render at, -d dump frames, -u unthrottled (a 70 Hz\n"
+			"frame per frame drawn, the music sped up to follow), -t SECS\n"
+			"unthrottled for the first SECS seconds, -p while unthrottled\n"
+			"show at most 60 frames a second (the overlay costs less), -v\n"
+			"ALKU, PAM, BEGLOGO, PLZCUBE, TECHNO, PANICEND, MNTSCRL,\n"
+			"RAYSCRL, 3DSINFLD, JPLOGO, ENDLOGO, CRED, ENDSCRL and DDSTARS at the VGA's resolution, as the original;\n"
 			"the right and left arrow keys skip to the next and previous part\n"
 			"starts at a part (any case; DDSTARS, the hidden part, runs\n"
 			"alone):");

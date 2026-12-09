@@ -51,7 +51,11 @@ counts as 1/70 s, so the whole demo takes about a minute, the music
 following it as it plays, time-stretched (pitch kept) to the demo's pace;
 `-t SECS` does that for the first SECS seconds, then carries on at
 normal speed (`./second -t 40 techno` shows TECHNO 40 seconds
-in). Press → and ← to skip to the next or previous part, and Esc to quit.
+in). With `-p` as well, while unthrottled a frame is shown only once a
+60th of a second has passed (the frames between still count): a little
+quicker, and the music overlay, which makes showing a frame dearer, costs
+next to nothing. Press → and ← to skip to the next or previous part, and
+Esc to quit.
 O shows the music overlay (with claudemod's replayer), for debugging the
 music: the replayer's order, pattern, row and tick, the order list with its
 `+++` markers, each channel's scope, VU meter, sample, note, volume, panning

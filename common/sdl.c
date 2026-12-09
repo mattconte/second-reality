@@ -30,6 +30,8 @@ static Uint64 vclock;
 static Uint64 clock_offset;		/* (wraps around: a signed difference) */
 static Uint64 clock_start;
 static Uint64 last_swap;
+static int paced;			/* -p: fast, shown at most 60 Hz */
+static Uint64 last_shown;		/* (wall clock) */
 
 /* For record.sh (../screcord): with SCRECORD_WAIT the demo
    waits, the window black, until SIGUSR1 says the recording has started */
@@ -73,7 +75,7 @@ static void close_window(void)
 
 extern char *optarg;
 
-#define OPTIONS "dfs:t:uv"
+#define OPTIONS "dfps:t:uv"
 static int parse_options(int argc, char **argv)
 {
 	int o;
@@ -88,6 +90,9 @@ static int parse_options(int argc, char **argv)
 			break;
 		case 'v':
 			vga = 1;
+			break;
+		case 'p':
+			paced = 1;
 			break;
 		case 'u':
 			fast = 1;
@@ -482,9 +487,20 @@ void swap_buffers()
 
 	if (frame_dump)
 		dump_frame();
-	present_scaled();
-	SDL_GL_SwapWindow(window);
-	restore_corner();
+	/* -p, fast: shown only every 60th of a second of wall time (the
+	   copies, overlay and swap of showing are most of a fast frame's
+	   cost); the frames between leave theirs in the back buffer, as
+	   restore_corner would */
+	if (paced && fast && !frame_dump && last_shown &&
+	    SDL_GetPerformanceCounter() - last_shown <
+					SDL_GetPerformanceFrequency() / 60) {
+		glFlush();
+	} else {
+		present_scaled();
+		SDL_GL_SwapWindow(window);
+		restore_corner();
+		last_shown = SDL_GetPerformanceCounter();
+	}
 
 	/* Most parts never poll; keep the window responsive (Esc quits) */
 	poll_event();
