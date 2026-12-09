@@ -32,12 +32,8 @@ static Uint64 clock_start;
 static Uint64 last_swap;
 
 /* For record.sh (../screcord): with SCRECORD_WAIT the demo
-   waits, the window black, until SIGUSR1 says the recording has started;
-   SR_TIMELOG names a file for each frame's wall and demo times (seconds
-   from then and from the demo's start) */
+   waits, the window black, until SIGUSR1 says the recording has started */
 static volatile sig_atomic_t record_go;
-static FILE *timelog;
-static Uint64 wall_start;
 
 static void dump_frame(void);
 
@@ -294,10 +290,8 @@ int init_graphics(char *caption, int argc, char **argv)
 
 	if (getenv("SCRECORD_WAIT"))
 		wait_for_recording();
-	if (getenv("SR_TIMELOG"))
-		timelog = fopen(getenv("SR_TIMELOG"), "w");
 	/* the demo starts now */
-	wall_start = clock_start = vclock = SDL_GetPerformanceCounter();
+	clock_start = vclock = SDL_GetPerformanceCounter();
 	if (fast_secs > 0)
 		fast_until = clock_start + (Uint64)(fast_secs *
 							demo_clock_freq());
@@ -459,11 +453,7 @@ void swap_buffers()
 	last_swap = demo_clock();
 	us = (long)((double)(last_swap - clock_start) * 1000000 /
 							demo_clock_freq());
-	if (timelog)
-		fprintf(timelog, "%.6f %.6f\n",
-			(double)(SDL_GetPerformanceCounter() - wall_start) /
-							demo_clock_freq(),
-			(double)(last_swap - clock_start) / demo_clock_freq());
+	music_update();		/* (fast, the music plays from this) */
 
 	if (oldus < 0) {
 		startus = oldus = us;

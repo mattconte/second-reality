@@ -325,6 +325,11 @@ int music_play(const char *name, int order, int row)
 	return 0;
 }
 
+void music_update(void)
+{
+	update();
+}
+
 void music_position(int *o, int *r)
 {
 	if (!playing) {

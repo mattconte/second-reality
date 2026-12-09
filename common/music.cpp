@@ -31,50 +31,167 @@ static long samples;
 static long ticks;
 static int last_order, last_row, last_tick;
 
-/* Fast (-u, -t), the device stays paused and catch_up renders, silently,
-   as far as the demo clock has got since music_play (start) */
+/* Fast (-u, -t), catch_up renders the music as far as the demo clock has
+   got since music_play (start), into the ring, and the audio callback plays
+   it on the wall clock, time-stretched to follow the demo (stretch) */
 static int manual;
 static Uint64 start;
 
-/* For record.sh: with SR_MUSICWAV, what's rendered while fast goes to that
-   WAV file, each tune where it starts on the demo clock (base, in samples
-   from the demo's start), so the music can be put to the movie */
-static FILE *wav;
-static long base, wav_end;
+/* The time-stretcher: WSOLA. Each output hop is the tail of the last grain
+   (a Hann window of GRAIN frames from the ring) plus the head of the next,
+   so the windows sum to 1. The next grain's nominal start, pos, advances by
+   the speed times HOP; the grain is taken from within SEEK of it where it
+   best continues the last one (normalized cross-correlation over CMP
+   frames, mono), so the waveform stays in phase and the pitch is kept. The
+   speed is the music buffered ahead of pos over LAG: it settles where the
+   demo goes, the sound about LAG behind the picture. */
+enum {
+	RING = 1 << 21,		/* frames (47 s at 44.1 kHz) */
+	GRAIN = 2048,
+	HOP = GRAIN / 2,
+	SEEK = 512,
+	CMP = 1024
+};
+static const double LAG = 0.12;		/* seconds */
+static int16_t ring[RING * 2];		/* stereo */
+static long long ring_end;		/* frames written into it, ever */
+static double pos;
+static long long last_grain = -1;	/* where the last grain started */
+static float tail[HOP * 2];		/* its second half, windowed */
+static int16_t hop_out[HOP * 2];
+static int hop_left;			/* frames of hop_out not handed over */
+static int starved = 1;			/* waiting for LAG to build up */
+static float hann[GRAIN];
 
-static void put32(unsigned char *p, unsigned long v)
+static void reset_stretch(void)
 {
-	p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24;
+	ring_end = 0;
+	pos = 0;
+	last_grain = -1;
+	SDL_memset(tail, 0, sizeof tail);
+	hop_left = 0;
+	starved = 1;
 }
 
-static void wav_header(void)
+static inline float ring_at(long long i, int c)
 {
-	unsigned char h[44] = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V',
-		'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 2, 0, 0, 0, 0, 0,
-		0, 0, 0, 0, 4, 0, 16, 0, 'd', 'a', 't', 'a' };
-
-	put32(h + 4, 36 + wav_end * 4);
-	put32(h + 24, rate);
-	put32(h + 28, rate * 4);
-	put32(h + 40, wav_end * 4);
-	fseek(wav, 0, SEEK_SET);
-	fwrite(h, 1, sizeof h, wav);
+	return ring[(i & (RING - 1)) * 2 + c];
 }
 
-static void close_wav(void)
+static inline float ring_mono(long long i)
 {
-	wav_header();
-	fclose(wav);
+	return ring_at(i, 0) + ring_at(i, 1);
 }
 
-static void wav_write(const int16_t *s, long at, int n)
+/* the frame near pos where a grain best continues the last one */
+static long long best_grain(void)
 {
-	if (at < 0)
+	static float want[CMP], got[2 * SEEK + CMP];
+	long long from = (long long)pos - SEEK;
+	int best = SEEK;
+
+	if (last_grain < 0)
+		return (long long)pos;
+	for (int i = 0; i < CMP; i++)
+		want[i] = ring_mono(last_grain + HOP + i);
+	for (int i = 0; i < 2 * SEEK + CMP; i++)
+		got[i] = ring_mono(from + i);
+
+	/* coarsely (every other start, every fourth frame), then around the
+	   best of those */
+	for (int pass = 0; pass < 2; pass++) {
+		int lo = pass ? best - 2 : 0;
+		int hi = pass ? best + 2 : 2 * SEEK;
+		int step = pass ? 1 : 2, stride = pass ? 1 : 4;
+		double best_score = -1e30;
+
+		if (lo < 0)
+			lo = 0;
+		if (hi > 2 * SEEK)
+			hi = 2 * SEEK;
+		for (int d = lo; d <= hi; d += step) {
+			double xy = 0, yy = 1;
+
+			for (int i = 0; i < CMP; i += stride) {
+				xy += want[i] * got[d + i];
+				yy += got[d + i] * got[d + i];
+			}
+			xy /= SDL_sqrt(yy);
+			if (xy > best_score) {
+				best_score = xy;
+				best = d;
+			}
+		}
+	}
+	return from + best;
+}
+
+static void stretch_hop(void)
+{
+	double ahead = ring_end - pos, lag = LAG * rate;
+
+	if (!hann[1])
+		for (int i = 0; i < GRAIN; i++)
+			hann[i] = 0.5f - 0.5f * SDL_cosf(2 * 3.14159265f *
+								i / GRAIN);
+
+	/* the demo has stalled (or not started): fade out and wait for
+	   LAG to build up again */
+	if (ahead < SEEK + GRAIN || (starved && ahead < lag)) {
+		for (int i = 0; i < HOP * 2; i++)
+			hop_out[i] = (int16_t)tail[i];
+		SDL_memset(tail, 0, sizeof tail);
+		last_grain = -1;
+		starved = 1;
+		hop_left = HOP;
 		return;
-	fseek(wav, 44 + at * 4, SEEK_SET);
-	fwrite(s, 4, n, wav);
-	if (at + n > wav_end)
-		wav_end = at + n;
+	}
+	starved = 0;
+
+	long long q = best_grain();
+	for (int i = 0; i < HOP; i++)
+		for (int c = 0; c < 2; c++) {
+			float v = tail[i * 2 + c] + hann[i] * ring_at(q + i, c);
+
+			hop_out[i * 2 + c] = (int16_t)(v > 32767 ? 32767 :
+						v < -32768 ? -32768 : v);
+			tail[i * 2 + c] = hann[HOP + i] *
+						ring_at(q + HOP + i, c);
+		}
+	last_grain = q;
+	pos += ahead / lag * HOP;
+	hop_left = HOP;
+}
+
+static void stretch(int16_t *out, int frames)
+{
+	while (frames > 0) {
+		if (!hop_left)
+			stretch_hop();
+		int n = frames < hop_left ? frames : hop_left;
+
+		SDL_memcpy(out, hop_out + (HOP - hop_left) * 2, n * 4);
+		out += n * 2;
+		frames -= n;
+		hop_left -= n;
+	}
+}
+
+/* (under the device lock) */
+static void ring_write(const int16_t *s, int n)
+{
+	for (int i = 0; i < n; i++) {
+		long long at = (ring_end + i) & (RING - 1);
+
+		ring[at * 2] = s[i * 2];
+		ring[at * 2 + 1] = s[i * 2 + 1];
+	}
+	ring_end += n;
+	/* (the speed keeps it from getting this far behind) */
+	if (ring_end - pos > RING - GRAIN - 2 * SEEK) {
+		pos = ring_end - (RING - GRAIN - 2 * SEEK);
+		last_grain = -1;
+	}
 }
 
 /* render in slices shorter than a tick to count the ticks */
@@ -100,6 +217,10 @@ static void render(int16_t *out, int frames)
 
 static void audio_callback(void *, Uint8 *stream, int len)
 {
+	if (manual) {
+		stretch((int16_t *)stream, len / 4);
+		return;
+	}
 	if (!player) {
 		SDL_memset(stream, 0, len);
 		return;
@@ -122,19 +243,20 @@ static void catch_up(void)
 	if (!manual || !player)
 		return;
 	if (!demo_fast()) {		/* -t's time: play from here */
+		SDL_LockAudioDevice(device);
 		manual = 0;
-		SDL_PauseAudioDevice(device, 0);
+		SDL_UnlockAudioDevice(device);
 		return;
 	}
 	to = (long)((double)(demo_clock() - start) * rate /
 							demo_clock_freq());
 	while (samples < to) {
-		long at = base + samples;
 		int n = to - samples < 1024 ? (int)(to - samples) : 1024;
 
-		render(scratch, n);
-		if (wav)
-			wav_write(scratch, at, n);
+		render(scratch, n);	/* (the callback leaves player alone) */
+		SDL_LockAudioDevice(device);
+		ring_write(scratch, n);
+		SDL_UnlockAudioDevice(device);
 	}
 	now_order = player->getCurrentOrder();
 	now_row = player->getCurrentRow();
@@ -195,10 +317,6 @@ static int open_device(void)
 		return -1;
 	}
 	rate = have.freq;
-	if (getenv("SR_MUSICWAV") && (wav = fopen(getenv("SR_MUSICWAV"), "wb"))) {
-		wav_header();
-		atexit(close_wav);
-	}
 	return 0;
 }
 
@@ -244,11 +362,21 @@ int music_play(const char *name, int order, int row)
 	SDL_UnlockAudioDevice(device);
 	delete old;
 
+	/* fast, the stretcher carries on from the old tune into this one */
+	SDL_LockAudioDevice(device);
+	if (demo_fast() && !manual)
+		reset_stretch();
 	manual = demo_fast();
+	SDL_UnlockAudioDevice(device);
 	start = demo_clock();
-	base = (long)((double)demo_ticks() * rate / 1000);
-	SDL_PauseAudioDevice(device, manual);
+	SDL_PauseAudioDevice(device, 0);
 	return 0;
+}
+
+void music_update(void)
+{
+	if (device)
+		catch_up();
 }
 
 void music_position(int *order, int *row)
@@ -334,8 +462,8 @@ void music_unlock_player(void)
 }
 
 /* The buffer last handed over starts playing then (as near as we can tell),
-   so go through it on the wall clock; rendered silently while fast, it's
-   all "heard" at once */
+   so go through it on the wall clock; while fast (stretched from the ring)
+   it's taken as heard when rendered */
 uint64_t music_heard_sample(void)
 {
 	uint64_t end = player->getSamplesRendered();

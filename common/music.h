@@ -16,6 +16,12 @@ extern "C" {
    without music. */
 int	music_play(const char *name, int order, int row);
 
+/* Keeps the music up with the demo clock; swap_buffers calls it every
+   frame. Fast (-u, -t), that's what plays the music: rendered on the demo
+   clock, it's time-stretched (pitch kept) to follow the demo in real time,
+   about 0.12 s behind it. */
+void	music_update(void);
+
 /* Where the replayer is. order is an index into the order list. */
 void	music_position(int *order, int *row);
 
