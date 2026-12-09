@@ -16,6 +16,10 @@ extern "C" {
    without music. */
 int	music_play(const char *name, int order, int row);
 
+/* Opens the audio device, silent until music_play (which opens it if it
+   isn't yet), for screcord: so the app has sound before it records */
+void	music_open(void);
+
 /* Keeps the music up with the demo clock; swap_buffers calls it every
    frame. Fast (-u, -t), that's what plays the music: rendered on the demo
    clock, it's time-stretched (pitch kept) to follow the demo in real time,

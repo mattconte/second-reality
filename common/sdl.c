@@ -288,8 +288,12 @@ int init_graphics(char *caption, int argc, char **argv)
 	if (fullscreen)
 		SDL_ShowCursor(SDL_DISABLE);
 
-	if (getenv("SCRECORD_WAIT"))
+	if (getenv("SCRECORD_WAIT")) {
+		/* the sound going before the recording starts: opened
+		   after, it was sometimes missing from the movie */
+		music_open();
 		wait_for_recording();
+	}
 	/* the demo starts now */
 	clock_start = vclock = SDL_GetPerformanceCounter();
 	if (fast_secs > 0)

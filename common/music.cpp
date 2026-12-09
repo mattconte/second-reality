@@ -373,6 +373,12 @@ int music_play(const char *name, int order, int row)
 	return 0;
 }
 
+void music_open(void)
+{
+	if (open_device() == 0)
+		SDL_PauseAudioDevice(device, 0);
+}
+
 void music_update(void)
 {
 	if (device)

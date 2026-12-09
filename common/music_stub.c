@@ -325,6 +325,10 @@ int music_play(const char *name, int order, int row)
 	return 0;
 }
 
+void music_open(void)
+{
+}
+
 void music_update(void)
 {
 	update();
