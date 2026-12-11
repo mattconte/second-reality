@@ -20,6 +20,8 @@ static int fullscreen = 0;		/* -f, or toggled with Cmd+F, Alt+Return */
 static int size_given = 0;
 static void (*skip_hook)(int);		/* the arrow keys, in the demo */
 static int overlay;			/* O: the music overlay is up */
+static int overlay_shown;		/* the screen shows it */
+static void refresh_overlay(void);
 
 /* The demo clock: the performance counter (plus clock_offset once -t's
    time is reached), or while fast, vclock */
@@ -155,6 +157,7 @@ void demo_wait_until(Uint64 t)
 
 	if (now >= t)
 		return;
+	refresh_overlay();
 	if (fast) {
 		vclock = t;
 		return;
@@ -168,6 +171,7 @@ void demo_wait_until(Uint64 t)
 
 void demo_delay(Uint32 ms)
 {
+	refresh_overlay();
 	if (fast)
 		vclock += demo_clock_freq() * ms / 1000;
 	else
@@ -186,6 +190,7 @@ Uint32 demo_ticks(void)
    takes no time on the virtual clock without this */
 void demo_spin(void)
 {
+	refresh_overlay();
 	if (demo_fast())
 		vclock += demo_clock_freq() / 10000;
 }
@@ -247,13 +252,11 @@ int init_graphics(char *caption, int argc, char **argv)
 	SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
 	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
 	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-#ifndef __APPLE__
-	/* macOS uses its legacy 2.1 desktop context; see glplat.h */
+	/* desktop OpenGL 2.1, legacy calls and all; see glplat.h */
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
-						SDL_GL_CONTEXT_PROFILE_ES);
+					SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
 	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
-	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
-#endif
+	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
 
 	window = SDL_CreateWindow(caption, SDL_WINDOWPOS_CENTERED,
 			SDL_WINDOWPOS_CENTERED, window_width, window_height,
@@ -322,14 +325,18 @@ void set_fps(float fps)
    leaves its letterbox alone). Legacy GL, the state put back as it was.
    The music overlay (O) goes the same way, drawn over the frame shown, so
    the parts never see it in what they draw over. */
-#ifdef __APPLE__
-static GLuint scaled_tex;
+/* the frame shown (SHOWN), and while refresh_overlay shows it again, what
+   the part has in the back buffer (SAVED) */
+enum { SHOWN, SAVED };
+static GLuint scaled_tex[2];
 static int scaled;			/* the last frame was scaled */
 
-/* draw (copying it first from the corner) the frame at x, y, w x h */
-static void scaled_blit(int copy, int x, int y, int w, int h, int dw, int dh)
+/* draw texture t (copying it first from the corner) at x, y, w x h, the
+   rest cleared to black if clear */
+static void scaled_blit(int t, int copy, int clear, int x, int y, int w,
+							int h, int dw, int dh)
 {
-	static int tw, th;
+	static int tw[2], th[2];
 	GLint prog, fb, active;
 
 	glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
@@ -350,20 +357,21 @@ static void scaled_blit(int copy, int x, int y, int w, int h, int dw, int dh)
 	glOrtho(0, dw, 0, dh, -1, 1);
 	glUseProgram(0);
 
-	if (!scaled_tex || tw != window_width || th != window_height) {
-		if (!scaled_tex)
-			glGenTextures(1, &scaled_tex);
-		glBindTexture(GL_TEXTURE_2D, scaled_tex);
+	if (!scaled_tex[t] || tw[t] != window_width ||
+	    th[t] != window_height) {
+		if (!scaled_tex[t])
+			glGenTextures(1, &scaled_tex[t]);
+		glBindTexture(GL_TEXTURE_2D, scaled_tex[t]);
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, window_width,
 				window_height, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-		tw = window_width;
-		th = window_height;
+		tw[t] = window_width;
+		th[t] = window_height;
 	}
-	glBindTexture(GL_TEXTURE_2D, scaled_tex);
+	glBindTexture(GL_TEXTURE_2D, scaled_tex[t]);
 	if (copy)
 		glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0,
 				window_width, window_height);
@@ -376,7 +384,7 @@ static void scaled_blit(int copy, int x, int y, int w, int h, int dw, int dh)
 	glDisable(GL_LIGHTING);
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glViewport(0, 0, dw, dh);
-	if (copy) {
+	if (clear) {
 		glClearColor(0, 0, 0, 1);
 		glClear(GL_COLOR_BUFFER_BIT);
 	}
@@ -404,17 +412,13 @@ static void scaled_blit(int copy, int x, int y, int w, int h, int dw, int dh)
 	glActiveTexture(active);
 	glBindFramebuffer(GL_FRAMEBUFFER, fb);
 }
-#endif
 
-static void present_scaled(void)
+/* the frame centered in the drawable, scaled to fit; copy: from the corner
+   (a frame shown), else the last one shown again */
+static void draw_scaled(int copy, int dw, int dh)
 {
-#ifdef __APPLE__
-	int dw, dh, w, h;
+	int w, h;
 
-	SDL_GL_GetDrawableSize(window, &dw, &dh);
-	scaled = overlay || dw != window_width || dh != window_height;
-	if (!scaled)
-		return;
 	if ((long)dw * window_height > (long)dh * window_width) {
 		h = dh;
 		w = dh * window_width / window_height;
@@ -422,22 +426,60 @@ static void present_scaled(void)
 		w = dw;
 		h = dw * window_height / window_width;
 	}
-	scaled_blit(1, (dw - w) / 2, (dh - h) / 2, w, h, dw, dh);
+	scaled_blit(SHOWN, copy, 1, (dw - w) / 2, (dh - h) / 2, w, h, dw, dh);
 	if (overlay)
 		music_overlay_draw(dw, dh, SDL_GetWindowTitle(window));
-#endif
+}
+static void present_scaled(void)
+{
+	int dw, dh;
+
+	SDL_GL_GetDrawableSize(window, &dw, &dh);
+	scaled = overlay || dw != window_width || dh != window_height;
+	if (scaled)
+		draw_scaled(1, dw, dh);
 }
 
 static void restore_corner(void)
 {
-#ifdef __APPLE__
 	int dw, dh;
 
 	if (!scaled)
 		return;
 	SDL_GL_GetDrawableSize(window, &dw, &dh);
-	scaled_blit(0, 0, 0, window_width, window_height, dw, dh);
-#endif
+	scaled_blit(SHOWN, 0, 0, 0, 0, window_width, window_height, dw, dh);
+}
+
+/* The overlay while a part waits (on the music in DIS's calls, dis_waitb,
+   a retrace) showing no frames: the frame shown last, kept from its scaled
+   show, shown again with the overlay over it, at most 60 times a second
+   once no frame has been shown for 50 ms. Not a frame: no dump, fps or
+   music_update. What the part has in the back buffer meanwhile (a new
+   part's black from reset_for_part, as pam waits for the music, or a frame
+   half drawn) isn't shown and is put back after the swap. Once more after
+   O hides it, to take it off. Turned on while a part waits with the frame
+   shown unscaled, it waits for the next frame: there's no copy of the
+   frame to show. */
+static void refresh_overlay(void)
+{
+	static Uint64 last_refresh;
+	Uint64 now, freq;
+	int dw, dh;
+
+	if (!window || !(overlay || overlay_shown) || !scaled)
+		return;
+	now = SDL_GetPerformanceCounter();
+	freq = SDL_GetPerformanceFrequency();
+	if (now - last_shown < freq / 20 || now - last_refresh < freq / 60)
+		return;
+	SDL_GL_GetDrawableSize(window, &dw, &dh);
+	/* (the copy, then a draw that leaves it out) */
+	scaled_blit(SAVED, 1, 0, 0, 0, 0, 0, dw, dh);
+	draw_scaled(0, dw, dh);
+	SDL_GL_SwapWindow(window);
+	scaled_blit(SAVED, 0, 0, 0, 0, window_width, window_height, dw, dh);
+	overlay_shown = overlay;
+	last_refresh = now;
 }
 
 static void toggle_fullscreen(void)
@@ -499,6 +541,7 @@ void swap_buffers()
 		present_scaled();
 		SDL_GL_SwapWindow(window);
 		restore_corner();
+		overlay_shown = overlay;
 		last_shown = SDL_GetPerformanceCounter();
 	}
 

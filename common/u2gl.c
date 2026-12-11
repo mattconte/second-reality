@@ -139,7 +139,6 @@ int u2gl_create_program(struct u2gl_program *p, GLuint v, GLuint f)
  */
 static void shader_source(GLuint s, const char *p)
 {
-#ifdef __APPLE__
 	static const char *preamble =
 		"#version 120\n"
 		"#define lowp\n"
@@ -160,9 +159,6 @@ static void shader_source(GLuint s, const char *p)
 	src[1] = copy;
 	glShaderSource(s, 2, src, NULL);
 	free(copy);
-#else
-	glShaderSource(s, 1, &p, NULL);
-#endif
 }
 
 static GLuint compile_shader(GLenum type, const char *p, const char *name)
