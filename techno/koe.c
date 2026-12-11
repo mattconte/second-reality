@@ -6,7 +6,6 @@
 //#include <malloc.h>
 #include <string.h>
 #include <stdlib.h>
-#include <unistd.h>
 //#include <graph.h>
 #include "../dis/dis.h"
 #include "graphics.h"
@@ -20,9 +19,9 @@ int doit2(int);
 int doit3(int);
 
 #include "readp.c"
+#include "sin1024.h"
 
 //extern char pic[];
-extern int sin1024[];
 
 char	*pic;
 

@@ -3,7 +3,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <SDL.h>
-#include <getopt.h>
 #include "u2gl.h"
 #include "graphics.h"
 #include "music.h"
@@ -52,7 +51,9 @@ static void wait_for_recording(void)
 {
 	int i;
 
+#ifdef SIGUSR1				/* (screcord is macOS only) */
 	signal(SIGUSR1, on_record);
+#endif
 	for (i = 0; i < 1000 && !record_go; i++) {
 		SDL_PumpEvents();
 		glClearColor(0, 0, 0, 1);
@@ -75,14 +76,68 @@ static void close_window(void)
 	window = NULL;
 }
 
-extern char *optarg;
-
 #define OPTIONS "dfps:t:uv"
+
+/* The options, as POSIX getopt (which Windows lacks) takes them: letters
+   after a -, together or apart, a value (: in OPTIONS) the rest of the
+   argument or the next one; they end at the first argument that isn't one,
+   or at --. Returns the next option (? if it's wrong) or -1 at the end. */
+static int optind_ = 1;
+
+static int next_option(int argc, char **argv, char **arg)
+{
+	static int pos = 1;		/* in argv[optind_] */
+	const char *spec;
+	char *a;
+	int c;
+
+	if (optind_ >= argc)
+		return -1;
+	a = argv[optind_];
+	if (pos == 1) {
+		if (a[0] != '-' || !a[1])
+			return -1;
+		if (!strcmp(a, "--")) {
+			optind_++;
+			return -1;
+		}
+	}
+	c = (unsigned char)a[pos++];
+	spec = c != ':' ? strchr(OPTIONS, c) : NULL;
+	if (spec && spec[1] == ':') {
+		if (a[pos]) {
+			*arg = a + pos;
+		} else if (optind_ + 1 < argc) {
+			*arg = argv[++optind_];
+		} else {
+			fprintf(stderr, "%s: option requires an argument -- %c\n",
+								argv[0], c);
+			spec = NULL;
+		}
+		optind_++;
+		pos = 1;
+	} else {
+		if (!spec)
+			fprintf(stderr, "%s: illegal option -- %c\n", argv[0], c);
+		if (!a[pos]) {
+			optind_++;
+			pos = 1;
+		}
+	}
+	return spec ? c : '?';
+}
+
+int graphics_optind(void)
+{
+	return optind_;
+}
+
 static int parse_options(int argc, char **argv)
 {
+	char *optarg = NULL;
 	int o;
 
-	while ((o = getopt(argc, argv, OPTIONS)) != -1) {
+	while ((o = next_option(argc, argv, &optarg)) != -1) {
 		switch (o) {
 		case 'd':
 			frame_dump = 1;
@@ -274,8 +329,10 @@ int init_graphics(char *caption, int argc, char **argv)
 		return -1;
 	}
 
-	SDL_GL_SetSwapInterval(fast ? 0 : 1);
 	atexit(close_window);
+	if (gl_load() < 0)
+		return -1;
+	SDL_GL_SetSwapInterval(fast ? 0 : 1);
 	/* full screen: the parts render at the largest 4:3 size that fits what
 	   the window can draw (below a notch), or at -s's, shown centered */
 	if (fullscreen && !size_given) {

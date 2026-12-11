@@ -1,8 +1,10 @@
 /*
  * Second Reality as one program: the parts in demo order with the music
- * playing through, as U2.EXE (MAIN/U2.ASM) ran them. The parts are the
- * separate programs' objects, pre-linked with main renamed <program>_main
- * (SrPortPart in common/Jamfile). Parts not ported yet are placeholders that
+ * playing through, as U2.EXE (MAIN/U2.ASM) ran them. Each part is the
+ * separate program's objects linked into a module (srpart_<program>, a DLL
+ * on Windows; SrPortPart in common/Jamfile) in parts/, which runs on the
+ * shared code (common/, dis/) in this program; its main is loaded from it.
+ * Parts not ported yet are placeholders that
  * wait, with the window title naming them, until the music reaches where
  * the next part starts. The right and left arrow keys skip to the next and
  * previous part.
@@ -11,11 +13,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
-#include <unistd.h>
 #include <setjmp.h>
-#include <mach-o/getsect.h>
-#include <mach-o/ldsyms.h>
+#ifdef _WIN32
+#include <direct.h>
+#define chdir _chdir
+#define MODULE_SUFFIX ".dll"
+#else
+#include <unistd.h>
+#define MODULE_SUFFIX ".so"
+#endif
 #include <SDL.h>
 #include "glplat.h"
 #include "graphics.h"
@@ -23,27 +29,6 @@
 #include "dis.h"
 #include "vga.h"
 
-int alku_main(int, char **);
-int u2a_main(int, char **);
-int pam_main(int, char **);
-int beg_main(int, char **);
-int panic_main(int, char **);
-int mntscrl_main(int, char **);
-int plzcube_main(int, char **);
-int rayscrl_main(int, char **);
-int coman_main(int, char **);
-int jplogo_main(int, char **);
-int endlogo_main(int, char **);
-int cred_main(int, char **);
-int endscrl_main(int, char **);
-int ddstars_main(int, char **);
-int glenz_main(int, char **);
-int tun10_main(int, char **);
-int koe_main(int, char **);
-int lens_main(int, char **);
-int plzpart_main(int, char **);
-int dots_main(int, char **);
-int u2e_main(int, char **);
 
 static char *base;		/* second/, where the program is */
 static int music;		/* 1 if the music plays */
@@ -67,12 +52,40 @@ static void tune(int t, int order, int row)
 	music = dis_demomusic(t, order, row);
 }
 
-/* Run a part from its directory (relative to second/), where it loads
-   its pictures and data */
-static void run(const char *name, const char *dir,
-						int (*part)(int, char **))
+/* A part's main, as its module exports it: SDL's main on Windows, where
+   SDL.h renames main SDL_main (in the parts too) */
+#define STR(x) #x
+#define ENTRY(x) STR(x)
+
+/* Load a part's module and find its main. Its variables are as the program
+   started, so a part run before (an arrow key went back) is loaded again;
+   the VGA was reset before it (no coppers or presenter in the old copy). */
+static int (*load(const char *prog, void **module))(int, char **)
 {
 	char path[1024];
+	int (*part)(int, char **);
+
+	if (*module)
+		SDL_UnloadObject(*module);
+	snprintf(path, sizeof path, "%sparts/srpart_%s%s", base, prog,
+							MODULE_SUFFIX);
+	*module = SDL_LoadObject(path);
+	part = *module ? (int (*)(int, char **))SDL_LoadFunction(*module,
+							ENTRY(main)) : NULL;
+	if (!part) {
+		fprintf(stderr, "error: %s\n", SDL_GetError());
+		exit(1);
+	}
+	return part;
+}
+
+/* Run a part from its directory (relative to second/), where it loads
+   its pictures and data */
+static void run(const char *name, const char *dir, const char *prog,
+							void **module)
+{
+	char path[1024];
+	int (*part)(int, char **) = load(prog, module);
 
 	logpart(name, "");
 	snprintf(path, sizeof path, "%s%s", base, dir);
@@ -119,70 +132,6 @@ static void wait_music(int order, int row)
 	}
 }
 
-/* A part's variables as the program started, so it can run again: its
-   pre-linked object put them in sections __srd_<prog> (data), __srb_<prog>
-   and __src_<prog> (zeroed), SrPortPrelink in common/Jamfile */
-#define MAXSAVED 32
-
-static struct saved {
-	const char *prog;
-	struct {
-		unsigned char *at, *copy;
-		unsigned long size;
-	} sect[3];
-} saved[MAXSAVED];
-static int nsaved;
-
-static struct saved *find_vars(const char *prog)
-{
-	int i;
-
-	for (i = 0; i < nsaved; i++)
-		if (!strcmp(saved[i].prog, prog))
-			return &saved[i];
-	return NULL;
-}
-
-static void save_vars(const char *prog)
-{
-	static const char *const kind[3] = { "__srd_", "__srb_", "__src_" };
-	struct saved *s;
-	unsigned long total = 0;
-	char name[17];
-	int k;
-
-	if (find_vars(prog) || nsaved == MAXSAVED)
-		return;
-	s = &saved[nsaved++];
-	s->prog = prog;
-	for (k = 0; k < 3; k++) {
-		snprintf(name, sizeof name, "%s%s", kind[k], prog);
-		s->sect[k].at = getsectiondata(&_mh_execute_header, "__DATA",
-						name, &s->sect[k].size);
-		if (!s->sect[k].at)
-			s->sect[k].size = 0;
-		if (s->sect[k].size) {
-			s->sect[k].copy = malloc(s->sect[k].size);
-			memcpy(s->sect[k].copy, s->sect[k].at, s->sect[k].size);
-		}
-		total += s->sect[k].size;
-	}
-	if (!total)
-		fprintf(stderr, "warning: no variables found for %s\n", prog);
-}
-
-static void restore_vars(const char *prog)
-{
-	struct saved *s = find_vars(prog);
-	int k;
-
-	if (s)
-		for (k = 0; k < 3; k++)
-			if (s->sect[k].size)
-				memcpy(s->sect[k].at, s->sect[k].copy,
-							s->sect[k].size);
-}
-
 /* A part not ported yet: black, named in the window title */
 static void missing(const char *name)
 {
@@ -199,16 +148,14 @@ static void missing(const char *name)
    music reaches until_order, until_row and then for frames at 70 Hz. The
    start positions after a part that isn't ported, or that ends on its own
    rather than on a sync, are from timed runs. A hidden part runs only when
-   named, alone, as U2 U ran DDSTARS. PART(p) is the part's entry point,
-   p_main, and its program's name, p, which names its variables' sections
-   (save_vars). */
-#define PART(p) p##_main, #p
+   named, alone, as U2 U ran DDSTARS. PART(p) names the part's program, p,
+   whose module is parts/srpart_p. */
+#define PART(p) #p
 
 static const struct step {
 	const char *name;
 	int restart, tune, order, row;
 	const char *dir;
-	int (*part)(int, char **);
 	const char *prog;
 	int until_order, until_row, frames;
 	int hidden;
@@ -282,24 +229,6 @@ static void skip(int dir)
 	longjmp(skipped, 1);
 }
 
-/* A part's variables, and those of srvisu for u2a and u2e, which share it
-   (srpart_visu.o in visu/Jamfile) */
-static void save_step(const struct step *s)
-{
-	if (s->prog)
-		save_vars(s->prog);
-	if (!strncmp(s->dir, "visu/", 5))
-		save_vars("visu");
-}
-
-static void restore_step(const struct step *s)
-{
-	if (s->prog)
-		restore_vars(s->prog);
-	if (!strncmp(s->dir, "visu/", 5))
-		restore_vars("visu");
-}
-
 static void usage(void)
 {
 	int i;
@@ -323,7 +252,8 @@ static void usage(void)
 
 int main(int argc, char **argv)
 {
-	int first = 0, i, fresh = 1;
+	static void *modules[NSTEPS];	/* (static: kept over the longjmp) */
+	int first = 0, i, fresh = 1, optind;
 
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	base = SDL_GetBasePath();
@@ -336,9 +266,10 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	/* init_graphics took the options; what's left names the part */
+	optind = graphics_optind();
 	if (optind < argc) {
 		for (first = 0; first < NSTEPS; first++)
-			if (!strcasecmp(argv[optind], steps[first].name))
+			if (!SDL_strcasecmp(argv[optind], steps[first].name))
 				break;
 		if (first == NSTEPS) {
 			usage();
@@ -346,8 +277,6 @@ int main(int argc, char **argv)
 		}
 	}
 	dis_demo();
-	for (i = 0; i < NSTEPS; i++)
-		save_step(&steps[i]);
 	set_skip_hook(skip);
 
 	i = first;
@@ -373,9 +302,8 @@ int main(int argc, char **argv)
 			vga_reset();
 		dis_alone(fresh);
 		fresh = 0;
-		restore_step(s);
-		if (s->part)
-			run(s->name, s->dir, s->part);
+		if (s->prog)
+			run(s->name, s->dir, s->prog, &modules[i]);
 		else
 			missing(s->name);
 		wait_music(s->until_order, s->until_row);

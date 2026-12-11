@@ -1,6 +1,7 @@
 # Second Reality on macOS: make builds second, the whole demo (./second),
-# and each part as a program of its own, installed in its directory and run
-# from there (cd alku && ./alku).
+# with each part a module it loads (parts/srpart_<program>.so, a bundle
+# running on second's shared code), and each part as a program of its own,
+# installed in its directory and run from there (cd alku && ./alku).
 #
 # Needs the Xcode command line tools and SDL2: Homebrew's (brew install
 # sdl2, found with sdl2-config) or SDL2.framework in /Library/Frameworks.
@@ -58,7 +59,8 @@ else
 MUSIC_OBJS	:= $(B)/common/music_stub.o
 endif
 
-COMMON_SRCS	:= sin1024.c sdl.c u2gl.c matrix.c resource.c vga.c xbr.c scrollmap.c
+COMMON_SRCS	:= sin1024.c sdl.c u2gl.c matrix.c resource.c vga.c xbr.c scrollmap.c \
+		   glload.c
 VISU_SRCS	:= avid.c visu.c acalc.c adata.c avistan.c adraw.c opengl.c
 
 LIBCOMMON	:= $(B)/libsrcommon.a
@@ -66,8 +68,7 @@ LIBDIS		:= $(B)/libsrdis.a
 LIBVISU		:= $(B)/libsrvisu.a
 LIBS		:= $(LIBCOMMON) $(LIBDIS) $(MUSIC_OBJS)
 
-# The parts: <program>_DIR, its sources there and the symbols other than
-# main the demo needs from it
+# The parts: <program>_DIR, its sources there and its own libraries
 alku_DIR	:= alku
 alku_SRCS	:= main.c asm.c gl.c
 beg_DIR		:= beg
@@ -108,7 +109,6 @@ rayscrl_DIR	:= water
 rayscrl_SRCS	:= main.c gl.c
 u2a_DIR		:= visu/c
 u2a_SRCS	:= u2a.c
-u2a_EXPORTS	:= _getmem _readfile
 u2a_LIBS	:= $(LIBVISU)
 u2e_DIR		:= visu/c
 u2e_SRCS	:= u2e.c
@@ -121,48 +121,33 @@ PROGRAMS	:= alku beg coman cred ddstars dots endlogo endscrl mntscrl \
 		   glenz jplogo lens pam panic plzcube plzpart koe tun10 \
 		   rayscrl u2a u2e cplay
 
-# second's parts, in demo order (srvisu, shared by u2a and u2e, is visu)
-DEMO_PARTS	:= alku u2a pam beg glenz tun10 koe panic mntscrl lens \
-		   plzpart plzcube dots rayscrl coman jplogo u2e ddstars \
-		   endlogo cred endscrl visu
+all: second $(foreach p,$(PROGRAMS),$($(p)_DIR)/$(p) parts/srpart_$(p).so)
 
-all: second $(foreach p,$(PROGRAMS),$($(p)_DIR)/$(p))
-
-# Pre-link objects into $(B)/srpart_<name>.o for second, with the variables
-# (__DATA's __data, __bss and __common) in sections of their own,
-# __srd_/__srb_/__src_<name> (name up to 10 characters), which demo.c saves
-# and restores so a part can run again
-SRPART_FLAGS = -Wl,-rename_section,__DATA,__data,__DATA,__srd_$(1) \
-	       -Wl,-rename_section,__DATA,__bss,__DATA,__srb_$(1) \
-	       -Wl,-rename_section,__DATA,__common,__DATA,__src_$(1)
-
-# A part: its program, and its objects pre-linked for second with everything
-# private but main, renamed <program>_main, so the parts' clashing globals
-# (frame, pal, init_opengl...) can share one executable
+# A part: its program, and its module for second, a bundle of its objects
+# and libraries running on second's shared code (-bundle_loader), so the
+# parts' clashing globals (frame, pal, init_opengl...) are each in a module
+# of their own, and loading one again gives a part its variables as they
+# were at the start (as SrPortPart in common/Jamfile)
 define PART
 $(1)_OBJS := $$(addprefix $(B)/$$($(1)_DIR)/,$$($(1)_SRCS:.c=.o))
 
 $$($(1)_DIR)/$(1): $$($(1)_OBJS) $$($(1)_LIBS) $$(LIBS) $(B)/music.mode
 	$$(CC) $$(LDFLAGS) -o $$@ $$($(1)_OBJS) $$($(1)_LIBS) $$(LIBS) $$(LDLIBS)
 
-$(B)/srpart_$(1).o: $$($(1)_OBJS)
-	$$(CC) -r -nostdlib -o $$@ $$^ \
-		-Wl,-alias,_main,_$(1)_main -Wl,-exported_symbol,_$(1)_main \
-		$$(addprefix -Wl$$(comma)-exported_symbol$$(comma),$$($(1)_EXPORTS)) \
-		$$(call SRPART_FLAGS,$(1))
+parts/srpart_$(1).so: $$($(1)_OBJS) $$($(1)_LIBS) second
+	@mkdir -p $$(@D)
+	$$(CC) $$(LDFLAGS) -bundle -bundle_loader second -o $$@ $$($(1)_OBJS) \
+		$$($(1)_LIBS) $$(SDL_LIBS) -framework OpenGL
 endef
 
-comma := ,
 $(foreach p,$(PROGRAMS),$(eval $(call PART,$(p))))
 
 VISU_OBJS	:= $(addprefix $(B)/visu/,$(VISU_SRCS:.c=.o))
 
-$(B)/srpart_visu.o: $(VISU_OBJS)
-	$(CC) -r -nostdlib -o $@ $^ $(call SRPART_FLAGS,visu)
-
-second: $(B)/demo.o $(addprefix $(B)/srpart_,$(DEMO_PARTS:=.o)) $(LIBS) \
-		$(B)/music.mode
-	$(CC) $(LDFLAGS) -o $@ $(filter %.o %.a,$^) $(LDLIBS)
+# all of the shared code, for the parts' modules (which use some it doesn't)
+second: $(B)/demo.o $(LIBS) $(B)/music.mode
+	$(CC) $(LDFLAGS) -o $@ $(B)/demo.o -Wl,-force_load,$(LIBCOMMON) \
+		-Wl,-force_load,$(LIBDIS) $(MUSIC_OBJS) $(LDLIBS)
 
 $(LIBCOMMON): $(addprefix $(B)/common/,$(COMMON_SRCS:.c=.o))
 $(LIBDIS): $(B)/dis/disc.o
@@ -198,7 +183,7 @@ $(B)/stb/stb_image.h:
 	curl -fsSL -o $@.tmp $(STB_URL) && mv $@.tmp $@
 
 clean:
-	rm -rf $(B) second $(foreach p,$(PROGRAMS),$($(p)_DIR)/$(p))
+	rm -rf $(B) second parts $(foreach p,$(PROGRAMS),$($(p)_DIR)/$(p))
 
 FORCE:
 .PHONY: all clean FORCE

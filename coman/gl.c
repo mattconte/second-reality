@@ -20,8 +20,8 @@
 #include "glplat.h"
 #include "u2gl.h"
 #include "coman.h"
+#include "graphics.h"
 
-extern int window_width, window_height;
 
 static const char vertex_shader[] =
 "attribute vec4 aPosition;\n"

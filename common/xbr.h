@@ -1,6 +1,8 @@
 #ifndef U2_XBR_H_
 #define U2_XBR_H_
 
+#include "srapi.h"
+
 #include "glplat.h"
 
 /*
@@ -21,12 +23,12 @@
  *
  * xbr_fragment_shader compiles head, the function and main in that order.
  */
-GLuint	xbr_fragment_shader(const char *head, const char *main);
+SR_API GLuint	xbr_fragment_shader(const char *head, const char *main);
 
 /* The same with a second copy of the function after the first, every name
    in it starting with prefix instead of xbr (prefix(p), prefix_index...),
    for a shader upscaling two pictures */
-GLuint	xbr_fragment_shader2(const char *head, const char *prefix,
+SR_API GLuint	xbr_fragment_shader2(const char *head, const char *prefix,
 							const char *main);
 
 /*
@@ -36,6 +38,6 @@ GLuint	xbr_fragment_shader2(const char *head, const char *prefix,
  * the edges on pal's colors (256, 6 bit components), the picture's own,
  * so they hold still while the DAC fades. NULL shows the VGA as it was.
  */
-void	xbr_vga_present(const unsigned char *pal);
+SR_API void	xbr_vga_present(const unsigned char *pal);
 
 #endif

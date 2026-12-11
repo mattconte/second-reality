@@ -5,6 +5,7 @@
 #include "glplat.h"
 #include "resource.h"
 #include "u2gl.h"
+#include "graphics.h"
 
 static int view_width;
 static int view_height;
@@ -254,8 +255,6 @@ static void init_texture()
 }
 #endif
 
-extern int window_width;
-extern int window_height;
 
 static const char bg_vertex_shader[] =
 "uniform mat4 pMatrix;\n"

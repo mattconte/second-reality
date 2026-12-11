@@ -19,8 +19,8 @@
 #include "vga.h"
 #include "opengl.h"
 #include "koe.h"
+#include "sin1024.h"
 
-extern int sin1024[];
 
 static unsigned char tpic[70718];	/* TROLL.UP */
 static unsigned char tpalette[768];

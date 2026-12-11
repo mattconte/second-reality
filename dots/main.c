@@ -2,11 +2,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
-#include <sys/types.h>
-#include <unistd.h>
 #include "graphics.h"
 #include "../dis/dis.h"
 #include "dots.h"
+#include "sin1024.h"
 
 #define MAXDOTS 1024
 #define BOTTOM 8000
@@ -42,7 +41,6 @@ int depthtable4[128];
 #endif
 
 extern float colorshift;
-extern int sin1024[];
 
 #if 0
 static int isin(int deg)

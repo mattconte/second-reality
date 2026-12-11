@@ -21,8 +21,8 @@
 #include "u2gl.h"
 #include "xbr.h"
 #include "ddstars.h"
+#include "graphics.h"
 
-extern int window_width, window_height;
 
 #define BUFS	64
 #define SCALE	4

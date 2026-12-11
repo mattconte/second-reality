@@ -29,8 +29,8 @@
 #include "xbr.h"
 #include "scrollmap.h"
 #include "mntscrl.h"
+#include "graphics.h"
 
-extern int window_width, window_height;
 
 #define W	320
 #define H	200

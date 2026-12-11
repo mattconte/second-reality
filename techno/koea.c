@@ -3,6 +3,7 @@
 #include "dis.h"
 #include "opengl.h"
 #include "koe.h"
+#include "sin1024.h"
 
 extern char circle;
 extern char circle2;
@@ -987,7 +988,6 @@ void initinterference()
 {
 }
 
-extern int sin1024[1024];
 
 extern int scrnrot, scrnx, scrny, overrot, overx, overya, framecount;
 

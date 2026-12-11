@@ -1,6 +1,8 @@
 #ifndef U2_SCROLLMAP_H_
 #define U2_SCROLLMAP_H_
 
+#include "srapi.h"
+
 #include <stddef.h>
 
 /*
@@ -24,7 +26,7 @@
  * one it's for, so separate pictures of the text (reflections) don't run
  * into each other.
  */
-void	scroll_map(unsigned short *rgba, const unsigned char *const pos[3],
+SR_API void	scroll_map(unsigned short *rgba, const unsigned char *const pos[3],
 			const size_t size[3], int textw, int texth,
 			const unsigned char *hide, int close, int regions);
 

@@ -27,8 +27,6 @@ static struct u2gl_program vga_program;
 
 static GLuint framebuffer = 0;
 
-extern int window_width;
-extern int window_height;
 
 float obj[12];		/* up to 4 vertices (draw_quad) */
 
@@ -691,8 +689,6 @@ static void init_texture()
 }
 #endif
 
-extern int window_width;
-extern int window_height;
 
 int init_opengl()
 {

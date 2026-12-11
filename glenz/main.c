@@ -11,8 +11,8 @@
 #include "vga.h"
 #include "xbr.h"
 #include "vec.h"
+#include "sin1024.h"
 
-extern int sin1024[];
 
 void zoomer1(char *pic);
 

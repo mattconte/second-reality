@@ -15,8 +15,8 @@
 #include "u2gl.h"
 #include "xbr.h"
 #include "endscrl.h"
+#include "graphics.h"
 
-extern int window_width, window_height;
 
 #define W	640
 #define RING	512

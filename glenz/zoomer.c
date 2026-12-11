@@ -5,6 +5,7 @@
 #include "../dis/dis.h"
 #include "glenz.h"
 #include "vga.h"
+#include "sin1024.h"
 
 //static char *vram=(char *)0xa0000000L;
 
@@ -12,7 +13,6 @@ static char *bg;
 
 extern void zoom(char *to,char *from,int factor);
 
-extern int sin1024[];
 
 static char pal1[768];
 static char pal2[768];
@@ -157,7 +157,7 @@ void	zoomer1(char *pic)
 {
 	int	dist=320,q;
 	int	y1,y2,z1,z2,yd;
-	int	y,__attribute__ ((unused)) z,f=0,frame=0;
+	int	y,z,f=0,frame=0;
 	int	rot;
 	bg=pic;
 	for(y=199;y>=0;y--)
@@ -201,6 +201,7 @@ void	zoomer1(char *pic)
 				z=((long)y*(long)z2+((long)yd-(long)y)*(long)z1)/(long)yd;
 				q=(200L*(long)y/(long)yd);
 				//zoom(vram+(y+y1)*320,bg+q*326,z);
+				(void)z;
 			}
 			for(y=y2;y<y2+5;y++)
 			{

@@ -6,6 +6,7 @@
 #include "u2gl.h"
 #include "opengl.h"
 #include "resource.h"
+#include "graphics.h"
 
 static int view_width;
 static int view_height;
@@ -277,8 +278,6 @@ static void init_texture()
 }
 
 
-extern int window_width;
-extern int window_height;
 
 void set_radius(float r)
 {

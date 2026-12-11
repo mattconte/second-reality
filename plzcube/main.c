@@ -20,7 +20,6 @@
 #include "u2gl.h"
 #include "plzcube.h"
 
-extern int window_width, window_height;
 
 /* PLZFILL.C's palettes: 64 colors for each of the three plasmas */
 static unsigned char pal[3][64][3];

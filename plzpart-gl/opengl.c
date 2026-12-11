@@ -5,6 +5,7 @@
 #include "glplat.h"
 #include "u2gl.h"
 #include "opengl.h"
+#include "graphics.h"
 
 static int view_width;
 static int view_height;
@@ -90,8 +91,6 @@ static void init_texture()
 }
 #endif
 
-extern int window_width;
-extern int window_height;
 
 int init_opengl()
 {

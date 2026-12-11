@@ -14,8 +14,8 @@
 #include "u2gl.h"
 #include "xbr.h"
 #include "jplogo.h"
+#include "graphics.h"
 
-extern int window_width, window_height;
 
 #define PICW	185
 #define PICH	400

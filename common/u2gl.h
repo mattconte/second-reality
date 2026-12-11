@@ -1,6 +1,8 @@
 #ifndef U2_OPENGL_H_
 #define U2_OPENGL_H_
 
+#include "srapi.h"
+
 #include <string.h>
 #include "glplat.h"
 #include "matrix.h"
@@ -27,16 +29,16 @@ static inline void u2gl_set_matrix(struct u2gl_program *p, float *m) {
 	glUniformMatrix4fv(p->uMatrix_location, 1, 0, m);
 }
 
-void	u2gl_set_tex_coords(float *);
-void	u2gl_check_error(char *);
-void	u2gl_draw_triangle_strip(struct u2gl_program *, float *, int);
-void	u2gl_draw_triangle_fan(struct u2gl_program *, float *, int);
-void	u2gl_draw_textured_triangle_strip(struct u2gl_program *, float *, int);
-void	u2gl_draw_diffuse_triangle_fan(struct u2gl_program *, float *, float *, int);
-void	u2gl_set_light_position(struct u2gl_program *, float *);
-void	u2gl_projection(float, float, float, float, struct u2gl_program *);
-int	u2gl_create_program(struct u2gl_program *, GLuint, GLuint);
-GLuint	u2gl_compile_vertex_shader(const char *);
-GLuint	u2gl_compile_fragment_shader(const char *);
+SR_API void	u2gl_set_tex_coords(float *);
+SR_API void	u2gl_check_error(char *);
+SR_API void	u2gl_draw_triangle_strip(struct u2gl_program *, float *, int);
+SR_API void	u2gl_draw_triangle_fan(struct u2gl_program *, float *, int);
+SR_API void	u2gl_draw_textured_triangle_strip(struct u2gl_program *, float *, int);
+SR_API void	u2gl_draw_diffuse_triangle_fan(struct u2gl_program *, float *, float *, int);
+SR_API void	u2gl_set_light_position(struct u2gl_program *, float *);
+SR_API void	u2gl_projection(float, float, float, float, struct u2gl_program *);
+SR_API int	u2gl_create_program(struct u2gl_program *, GLuint, GLuint);
+SR_API GLuint	u2gl_compile_vertex_shader(const char *);
+SR_API GLuint	u2gl_compile_fragment_shader(const char *);
 
 #endif

@@ -11,7 +11,6 @@
 #include "vga.h"
 #include "xbr.h"
 
-extern int window_width, window_height;
 
 static const char xbr_glsl[] =
 "float xbr_Y(vec2 q) {\n"

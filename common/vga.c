@@ -18,7 +18,6 @@ static void (*copper[3])(void);
 static void (*presenter)(void);
 static int fast_skip = 1, skipped;	/* vga_fast_skip */
 
-extern int window_width, window_height;
 
 void vga_setmode(int mode)
 {
