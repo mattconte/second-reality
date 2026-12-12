@@ -153,8 +153,6 @@ int main(int argc,char *argv[])
 	//indemo=1;
 
 	dis_partstart();
-	/* shortly before the ships come in at order 11, row 47 */
-	dis_music(0, 11, 32);
 	sprintf(tmpname,"%s.00M",scene);
 	if(!indemo) printf("Loading materials %s...\n",tmpname);
 	scene0=scenem=readfile(tmpname);
@@ -240,6 +238,14 @@ printf("c=%d\n", c);
 
 	resetscene();
 
+	if (init_graphics("U2A", argc, argv) < 0) {
+		fprintf(stderr, "Can't init graphics\n");
+		return -1;
+	};
+
+	/* shortly before the ships come in at order 11, row 47 */
+	dis_music(0, 11, 32);
+
 	/* the ships come in at order 11, row 47 (no wait without music) */
 	for(;;)
 	{
@@ -248,11 +254,6 @@ printf("c=%d\n", c);
 		if(!dis_muspos(&ord,&row) || (ord>10 && row>46)) break;
 		if(dis_exit()) return 1;
 	}
-
-	if (init_graphics("U2A", argc, argv) < 0) {
-		fprintf(stderr, "Can't init graphics\n");
-		return -1;
-	};
 
 	init_opengl();
 	set_fps(70);	/* the animation: a frame a retrace (U2E's are 2) */

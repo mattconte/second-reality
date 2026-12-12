@@ -332,14 +332,14 @@ int main(int argc, char **argv)
     //unsigned int u;
 
     dis_partstart();
-    /* in the demo the music starts with the title before this; the part
-       waits for 19 rows before the +++ at order 3 */
-    dis_music(1, 2, 45);
-
     if (init_graphics("Glenz", argc, argv) < 0) {
         fprintf(stderr, "Can't init graphics\n");
         return -1;
     };
+
+    /* in the demo the music starts with the title before this; the part
+       waits for 19 rows before the +++ at order 3 */
+    dis_music(1, 2, 45);
 
     /* the title picture stays up (in the demo; vga_poll shows the VGA
        screen BEGLOGO left; run alone, put it up) */

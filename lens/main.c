@@ -335,10 +335,6 @@ int main(int argc, char **argv)
 	//char	*cp,*dp;
 	//FILE	*f1;
 	dis_partstart();
-	/* in the demo, the picture fades in (300 frames) after the mountain
-	   scroll, ending as part2 waits for 20 rows before the +++ at order 49;
-	   starting away from a +++ also skips the wait at the start */
-	dis_music(1, 47, 34);
 	//rotpic=calloc(16384,4);
 	//if(!rotpic) exit(1);
 	fade=calloc(16000,1);
@@ -350,6 +346,11 @@ int main(int argc, char **argv)
 		fprintf(stderr, "Can't init graphics\n");
 		return -1;
 	};
+
+	/* in the demo, the picture fades in (300 frames) after the mountain
+	   scroll, ending as part2 waits for 20 rows before the +++ at order 49;
+	   starting away from a +++ also skips the wait at the start */
+	dis_music(1, 47, 34);
 
 	init_opengl();
 

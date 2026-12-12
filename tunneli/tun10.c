@@ -84,9 +84,6 @@ int sync;
 
 int main(int argc, char **argv)
 {
-    /* in the demo, where glenz ends: 15 rows before the +++ at order 14 */
-    dis_music(1, 13, 49);
-
     frames = 1;
 
     x = 0;y = 0;z = 0;x1 = 0;_y1 = 0;a = 0;sx = 0;sy = 0;
@@ -113,6 +110,9 @@ int main(int argc, char **argv)
         fprintf(stderr, "Can't init graphics\n");
         return -1;
     };
+
+    /* in the demo, where glenz ends: 15 rows before the +++ at order 14 */
+    dis_music(1, 13, 49);
 
     init_opengl();
 

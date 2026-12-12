@@ -270,13 +270,13 @@ static void draw_dots()
 int main(int argc, char **argv)
 {
 	srand(0xfcfc);
-	/* in the demo, from the +++ at order 76 to 4 rows before the one at 87 */
-	dis_music(1, 77, 0);
-
 	if (init_graphics("Dots", argc, argv) < 0) {
 		fprintf(stderr, "can't init graphics\n");
 		exit(1);
 	}
+
+	/* in the demo, from the +++ at order 76 to 4 rows before the one at 87 */
+	dis_music(1, 77, 0);
 
 	init_opengl();
 

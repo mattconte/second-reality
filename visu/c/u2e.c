@@ -219,8 +219,6 @@ int main(int argc,char *argv[])
 #endif
 
 	dis_partstart();
-	/* the demo restarts the music here for this part */
-	dis_music(0, 18, 0);
 	sprintf(tmpname,"%s.00M",scene);
 	if(!indemo) printf("Loading materials %s...\n",tmpname);
 	scene0=scenem=readfile(tmpname);
@@ -323,6 +321,9 @@ int main(int argc,char *argv[])
 
 		vid_init(1);
 	}
+
+	/* the demo restarts the music here for this part */
+	dis_music(0, 18, 0);
 
 	// tall rectangle
 	// start white, we can't reuse image from previous part

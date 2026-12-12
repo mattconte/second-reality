@@ -162,14 +162,14 @@ int main(int argc,char *argv[])
 	char	/**v,*/*p;
 	
 	dis_partstart();
-	/* the first sync waits for 4 rows before the +++ at order 19 (the
-	   tunnel ends a little before) */
-	dis_music(1, 18, 60);
-
 	if (init_graphics("Techno", argc, argv) < 0) {
 		fprintf(stderr, "Can't init graphics\n");
 		return -1;
 	};
+
+	/* the first sync waits for 4 rows before the +++ at order 19 (the
+	   tunnel ends a little before) */
+	dis_music(1, 18, 60);
 
 	init_opengl();
 	

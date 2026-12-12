@@ -18,13 +18,13 @@ int main(int argc, char **argv)
 	int plasma = 0, drop = -1, t = 0;
 
 	dis_partstart();
-	/* the original waits for the +++ at order 61 */
-	dis_music(1, 62, 0);
-
 	if (init_graphics("Plzpart", argc, argv) < 0) {
 		fprintf(stderr, "Can't init graphics\n");
 		return -1;
 	};
+
+	/* the original waits for the +++ at order 61 */
+	dis_music(1, 62, 0);
 
 	init_opengl();
 
