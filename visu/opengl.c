@@ -6,6 +6,7 @@
 #include "resource.h"
 #include "u2gl.h"
 #include "graphics.h"
+#include "xbr.h"
 
 static int view_width;
 static int view_height;
@@ -268,13 +269,31 @@ static const char bg_vertex_shader[] =
 "    vTexPosition = aTexPosition;\n"
 "}\n";
 
-static const char bg_fragment_shader[] =
-"precision mediump float;\n"
-"uniform sampler2D uTexture;\n"
+/* the picture as color indices, upscaled with xBR (common/xbr.c) */
+static const char bg_head[] =
+"precision highp float;\n"
+"uniform sampler2D uPix;\n"
+"uniform sampler2D uPal;\n"
 "varying vec2 vTexPosition;\n"
 "\n"
+"float xbr_index(vec2 p) {\n"
+"    p = clamp(p, vec2(0.0), vec2(319.0, 199.0));\n"
+"    return floor(texture2D(uPix, (p + 0.5) / vec2(320.0, 200.0)).r\n"
+"                 * 255.0 + 0.5);\n"
+"}\n"
+"\n"
+"vec3 xbr_color(float l) {\n"
+"    return texture2D(uPal, vec2((l + 0.5) / 256.0, 0.5)).rgb;\n"
+"}\n"
+"\n"
+"vec3 xbr_pic(float l) {\n"	/* (the palette holds still) */
+"    return xbr_color(l);\n"
+"}\n"
+"\n";
+
+static const char bg_main[] =
 "void main() {\n"
-"    gl_FragColor = texture2D(uTexture, vTexPosition);\n"
+"    gl_FragColor = vec4(xbr(vTexPosition * vec2(320.0, 200.0)), 1.0);\n"
 "}\n";
 
 /* The background picture, 320x200 in the four planes of mode X (plane
@@ -282,49 +301,66 @@ static const char bg_fragment_shader[] =
 void draw_background(const char *planar)
 {
 	static struct u2gl_program prog;
-	static GLuint tex;
-	static unsigned char rgb[320 * 200 * 3];
+	static GLuint tex[2];		/* the picture, the palette */
+	static unsigned char pix[320 * 200], rgb[256 * 3];
 	static float obj[12] = {
 		0, 0, 0,   320, 0, 0,   0, 200, 0,   320, 200, 0
 	};
 	static float tc[8] = { 0, 1,  1, 1,  0, 0,  1, 0 };
 	GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
-	unsigned char *p = rgb;
-	int x, y;
+	int x, y, i;
 
 	if (!prog.program) {
 		u2gl_create_program(&prog,
-			u2gl_compile_fragment_shader(bg_fragment_shader),
+			xbr_fragment_shader(bg_head, bg_main),
 			u2gl_compile_vertex_shader(bg_vertex_shader));
 		u2gl_projection(0, 320, 0, 200, &prog);
-		glGenTextures(1, &tex);
-		glBindTexture(GL_TEXTURE_2D, tex);
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 320, 200, 0, GL_RGB,
-						GL_UNSIGNED_BYTE, NULL);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glUseProgram(prog.program);
+		glUniform1i(glGetUniformLocation(prog.program, "uPix"), 0);
+		glUniform1i(glGetUniformLocation(prog.program, "uPal"), 1);
+		glGenTextures(2, tex);
+		for (i = 0; i < 2; i++) {
+			glBindTexture(GL_TEXTURE_2D, tex[i]);
+			if (i == 0)
+				glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE,
+					320, 200, 0, GL_LUMINANCE,
+					GL_UNSIGNED_BYTE, NULL);
+			else
+				glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, 256, 1,
+					0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+								GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
+								GL_NEAREST);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
+							GL_CLAMP_TO_EDGE);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
+							GL_CLAMP_TO_EDGE);
+		}
 	}
 
 	for (y = 0; y < 200; y++)
-		for (x = 0; x < 320; x++) {
-			const float *c = color[(unsigned char)
-				planar[(x & 3) * 16000 + y * 80 + (x >> 2)]];
+		for (x = 0; x < 320; x++)
+			pix[y * 320 + x] =
+				planar[(x & 3) * 16000 + y * 80 + (x >> 2)];
+	for (i = 0; i < 256 * 3; i++) {
+		float c = color[i / 3][i % 3] * 255;
 
-			*p++ = c[0] * 255 > 255 ? 255 : c[0] * 255;
-			*p++ = c[1] * 255 > 255 ? 255 : c[1] * 255;
-			*p++ = c[2] * 255 > 255 ? 255 : c[2] * 255;
-		}
+		rgb[i] = c > 255 ? 255 : c;
+	}
 
 	glDisable(GL_SCISSOR_TEST);
 	glDisable(GL_BLEND);
 	glUseProgram(prog.program);
-	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(GL_TEXTURE_2D, tex);
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-	glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 320, 200, GL_RGB,
+	glActiveTexture(GL_TEXTURE1);
+	glBindTexture(GL_TEXTURE_2D, tex[1]);
+	glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGB,
 						GL_UNSIGNED_BYTE, rgb);
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, tex[0]);
+	glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 320, 200, GL_LUMINANCE,
+						GL_UNSIGNED_BYTE, pix);
 	u2gl_set_tex_coords(tc);
 	u2gl_draw_textured_triangle_strip(&prog, obj, 4);
 	glEnable(GL_BLEND);
