@@ -379,6 +379,19 @@ void music_open(void)
 		SDL_PauseAudioDevice(device, 0);
 }
 
+void music_go_fast(void)
+{
+	if (!device || !player || manual)
+		return;
+	SDL_LockAudioDevice(device);
+	reset_stretch();
+	manual = 1;
+	/* (catch_up renders from what the callback rendered) */
+	start = demo_clock() - (Uint64)((double)samples *
+					demo_clock_freq() / rate);
+	SDL_UnlockAudioDevice(device);
+}
+
 void music_update(void)
 {
 	if (device)

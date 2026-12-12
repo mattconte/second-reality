@@ -54,8 +54,9 @@ normal speed (`./second -t 40 techno` shows TECHNO 40 seconds
 in). With `-p` as well, while unthrottled a frame is shown only once a
 60th of a second has passed (the frames between still count): a little
 quicker, and the music overlay, which makes showing a frame dearer, costs
-next to nothing. Press → and ← to skip to the next or previous part, and
-Esc to quit.
+next to nothing. Hold Space to run unthrottled until you let go, as
+`-u` with `-p` does, to skip ahead to the moment you want to see. Press →
+and ← to skip to the next or previous part, and Esc to quit.
 O shows the music overlay (with claudemod's replayer), for debugging the
 music: the replayer's order, pattern, row and tick, the order list with its
 `+++` markers, each channel's scope, VU meter, sample, note, volume, panning

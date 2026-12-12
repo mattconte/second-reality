@@ -26,6 +26,10 @@ void	music_open(void);
    about 0.12 s behind it. */
 void	music_update(void);
 
+/* The demo clock has gone fast (Space held) with the music playing live:
+   from here it's rendered on the demo clock, as with -u */
+void	music_go_fast(void);
+
 /* Where the replayer is. order is an index into the order list. */
 void	music_position(int *order, int *row);
 

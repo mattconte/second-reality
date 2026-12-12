@@ -24,7 +24,8 @@ static void refresh_overlay(void);
 
 /* The demo clock: the performance counter (plus clock_offset once -t's
    time is reached), or while fast, vclock */
-static int fast;			/* -u, or -t until fast_until */
+static int fast;			/* -u, or -t until fast_until, or Space */
+static int space_fast;			/* Space held made it fast */
 static double fast_secs;		/* -t */
 static Uint64 fast_until;
 static Uint64 vclock;
@@ -178,13 +179,27 @@ static int parse_options(int argc, char **argv)
 	return 0;
 }
 
+/* Fast or not from here on, the demo clock carrying on where it is */
+static void set_fast(int on)
+{
+	if (on == fast)
+		return;
+	if (on)
+		vclock = SDL_GetPerformanceCounter() + clock_offset;
+	else
+		clock_offset = vclock - SDL_GetPerformanceCounter();
+	fast = on;
+	if (window)
+		SDL_GL_SetSwapInterval(on ? 0 : 1);
+	if (on)
+		music_go_fast();	/* (not fast, music_update sees) */
+}
+
 static void check_fast(void)
 {
 	if (fast && fast_until && vclock >= fast_until) {
-		fast = 0;
-		clock_offset = vclock - SDL_GetPerformanceCounter();
-		if (window)
-			SDL_GL_SetSwapInterval(1);
+		fast_until = 0;
+		set_fast(0);
 	}
 }
 
@@ -590,7 +605,7 @@ void swap_buffers()
 	   copies, overlay and swap of showing are most of a fast frame's
 	   cost); the frames between leave theirs in the back buffer, as
 	   restore_corner would */
-	if (paced && fast && !frame_dump && last_shown &&
+	if ((paced || space_fast) && fast && !frame_dump && last_shown &&
 	    SDL_GetPerformanceCounter() - last_shown <
 					SDL_GetPerformanceFrequency() / 60) {
 		glFlush();
@@ -646,11 +661,21 @@ void poll_event()
 			    event.key.keysym.sym >= SDLK_1 &&
 			    event.key.keysym.sym <= SDLK_9)
 				music_toggle_mute(event.key.keysym.sym - SDLK_1);
-			else if (skip_hook && !event.key.repeat &&
+			else if (!event.key.repeat &&
+			    event.key.keysym.sym == SDLK_SPACE && !fast) {
+				space_fast = 1;
+				set_fast(1);
+			} else if (skip_hook && !event.key.repeat &&
 			    (event.key.keysym.sym == SDLK_RIGHT ||
 			     event.key.keysym.sym == SDLK_LEFT))
 				skip_hook(event.key.keysym.sym == SDLK_RIGHT ?
 									1 : -1);
+			break;
+		case SDL_KEYUP:
+			if (event.key.keysym.sym == SDLK_SPACE && space_fast) {
+				space_fast = 0;
+				set_fast(0);
+			}
 			break;
 		case SDL_QUIT:
 			exit(0);

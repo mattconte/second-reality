@@ -329,6 +329,10 @@ void music_open(void)
 {
 }
 
+void music_go_fast(void)
+{
+}
+
 void music_update(void)
 {
 	update();
