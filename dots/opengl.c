@@ -63,16 +63,42 @@ static const char vertex_shader[] =
 "    vCenter = Matrix * vec4(0.0, 0.0, 0.0, 1.0);\n"
 "}\n";
 
-static const char dot_shader[] =
-"precision mediump float;\n"
-"uniform vec4 uColor;\n"
+/* The balls and shadows of a frame, drawn in one call (flush_dots): each a
+   triangle around its center, in its color */
+#define MAXTRIS (2 * 1024)
+static float tri_pos[MAXTRIS * 3][3];
+static float tri_center[MAXTRIS * 3][2];
+static float tri_color[MAXTRIS * 3][3];
+static int tris;
+static GLint aCenter_location, aColor_location;
+
+static const char dot_vertex_shader[] =
+"uniform mat4 pMatrix;\n"
+"attribute vec4 aPosition;\n"
+"attribute vec2 aCenter;\n"
+"attribute vec3 aColor;\n"
 "varying vec3 vPosition;\n"
 "varying vec4 vCenter;\n"
+"varying vec3 vColor;\n"
+"\n"
+"void main(){\n"
+"    vec4 position = pMatrix * aPosition;\n"
+"    gl_Position = position;\n"
+"    vPosition = vec3(position);\n"
+"    vCenter = pMatrix * vec4(aCenter, 0.0, 1.0);\n"
+"    vColor = aColor;\n"
+"}\n";
+
+static const char dot_shader[] =
+"precision mediump float;\n"
+"varying vec3 vPosition;\n"
+"varying vec4 vCenter;\n"
+"varying vec3 vColor;\n"
 "\n"
 "void main() {\n"
 "    float dist = distance(vPosition, vCenter.xyz);\n"
 "    if (dist < 0.01) {\n"
-"        gl_FragColor = vec4(uColor.xyz, 1.0);\n"
+"        gl_FragColor = vec4(vColor, 1.0);\n"
 "    } else { gl_FragColor = vec4(0.0); }\n"
 "}\n";
 
@@ -97,10 +123,13 @@ int init_opengl()
 	view_width = 320;
 	view_height = 200;
 
-	v = u2gl_compile_vertex_shader(vertex_shader);
+	v = u2gl_compile_vertex_shader(dot_vertex_shader);
 	f = u2gl_compile_fragment_shader(dot_shader);
 	u2gl_create_program(&dot_program, f, v);
+	aCenter_location = glGetAttribLocation(dot_program.program, "aCenter");
+	aColor_location = glGetAttribLocation(dot_program.program, "aColor");
 
+	v = u2gl_compile_vertex_shader(vertex_shader);
 	f = u2gl_compile_fragment_shader(floor_shader);
 	u2gl_create_program(&floor_program, f, v);
 
@@ -152,9 +181,49 @@ void clear_screen()
 	glUseProgram(dot_program.program);
 }
 
+/* a triangle (3 vertices of 3 coordinates) around x, y, in color */
+static void add_tri(const float *tri, float x, float y, const float *color)
+{
+	int i;
+
+	if (tris == MAXTRIS)
+		return;
+	for (i = 0; i < 3; i++) {
+		int v = tris * 3 + i;
+
+		tri_pos[v][0] = x + tri[i * 3];
+		tri_pos[v][1] = y + tri[i * 3 + 1];
+		tri_pos[v][2] = tri[i * 3 + 2];
+		tri_center[v][0] = x;
+		tri_center[v][1] = y;
+		memcpy(tri_color[v], color, sizeof tri_color[v]);
+	}
+	tris++;
+}
+
+/* Draw what draw_dot gathered, in order (each over those before) */
+void flush_dots(void)
+{
+	GLuint a = dot_program.aPosition_location;
+
+	glUseProgram(dot_program.program);
+	glEnableVertexAttribArray(a);
+	glVertexAttribPointer(a, 3, GL_FLOAT, GL_FALSE, 0, tri_pos);
+	glEnableVertexAttribArray(aCenter_location);
+	glVertexAttribPointer(aCenter_location, 2, GL_FLOAT, GL_FALSE, 0,
+							tri_center);
+	glEnableVertexAttribArray(aColor_location);
+	glVertexAttribPointer(aColor_location, 3, GL_FLOAT, GL_FALSE, 0,
+							tri_color);
+	glDrawArrays(GL_TRIANGLES, 0, tris * 3);
+	glDisableVertexAttribArray(aColor_location);
+	glDisableVertexAttribArray(aCenter_location);
+	glDisableVertexAttribArray(a);
+	tris = 0;
+}
+
 void draw_dot(struct dot *dot)
 {
-	Matrix m;
 	float bp = ((dot->z * rotcos - dot->x * rotsin) / 0x10000) + 9000;
 	float a = (dot->z * rotsin + dot->x * rotcos) / 0x100;
 	float color2[3];
@@ -167,13 +236,7 @@ void draw_dot(struct dot *dot)
 			/* shadow */
 
 			shift_color(color2, shadow_color);
-			u2gl_set_color(&dot_program, color2);
-
-			matrix_identity(m);
-			matrix_translate(m, x, 200 - shadow_y);
-
-			u2gl_set_matrix(&dot_program, m);
-			u2gl_draw_triangle_strip(&dot_program, shadow_obj, 3);
+			add_tri(shadow_obj, x, 200 - shadow_y, color2);
 
 #if 0
 			/* ball */
@@ -194,14 +257,7 @@ void draw_dot(struct dot *dot)
 				color[0] = color[1] / 3;
 
 				shift_color(color2, color);
-
-				u2gl_set_color(&dot_program, color2);
-
-				matrix_identity(m);
-				matrix_translate(m, x, 200 - y);
-
-				u2gl_set_matrix(&dot_program, m);
-				u2gl_draw_triangle_strip(&dot_program, obj, 3);
+				add_tri(obj, x, 200 - y, color2);
 			}
 		}
 	}

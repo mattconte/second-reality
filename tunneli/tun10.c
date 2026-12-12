@@ -178,6 +178,7 @@ int main(int argc, char **argv)
       }
     }
 
+    flush_pixels();
     swap_buffers();
 
     /* the frames DIS counted since the last one, at 70 Hz: the tunnel

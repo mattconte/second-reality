@@ -264,6 +264,7 @@ static void draw_dots()
 	for (i = 0; i < dotnum; i++) {
 		draw_dot(&dot[i]);
 	}
+	flush_dots();
 }
 
 int main(int argc, char **argv)

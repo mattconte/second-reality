@@ -22,31 +22,42 @@ float obj[9] = {
 	FF / 2, FF * -SQRT3_3 / 2, 0.0f
 };
 
+/* The dots of a frame, drawn in one call (flush_pixels): each a triangle
+   (obj) around its center, in its color */
+#define MAXDOTS (77 * 64)
+static float dot_pos[MAXDOTS * 3][2];
+static float dot_center[MAXDOTS * 3][2];
+static float dot_color[MAXDOTS * 3][3];
+static int dots;
+static GLint aCenter_location, aColor_location;
+
 static const char vertex_shader[] =
 "uniform mat4 pMatrix;\n"
-"uniform mat4 uMatrix;\n"
 "attribute vec4 aPosition;\n"
+"attribute vec2 aCenter;\n"
+"attribute vec3 aColor;\n"
 "varying vec3 vPosition;\n"
 "varying vec4 vCenter;\n"
+"varying vec3 vColor;\n"
 "\n"
 "void main(){\n"
-"    mat4 Matrix = pMatrix * uMatrix;\n"
-"    vec4 position = Matrix * aPosition;\n"
+"    vec4 position = pMatrix * aPosition;\n"
 "    gl_Position = position;\n"
 "    vPosition = vec3(position);\n"
-"    vCenter = Matrix * vec4(0.0, 0.0, 0.0, 1.0);\n"
+"    vCenter = pMatrix * vec4(aCenter, 0.0, 1.0);\n"
+"    vColor = aColor;\n"
 "}\n";
 
 static const char pixel_shader[] =
 "precision mediump float;\n"
-"uniform vec4 uColor;\n"
 "varying vec3 vPosition;\n"
 "varying vec4 vCenter;\n"
+"varying vec3 vColor;\n"
 "\n"
 "void main() {\n"
 "    float dist = distance(vPosition, vCenter.xyz);\n"
 "    if (dist < 0.005) {\n"
-"        gl_FragColor = vec4(uColor.xyz * (0.005 - dist) / 0.005, 1.0);\n"
+"        gl_FragColor = vec4(vColor * (0.005 - dist) / 0.005, 1.0);\n"
 "    } else { gl_FragColor = vec4(0.0); }\n"
 "}\n";
 
@@ -61,6 +72,8 @@ int init_opengl()
 	v = u2gl_compile_vertex_shader(vertex_shader);
 	f = u2gl_compile_fragment_shader(pixel_shader);
 	u2gl_create_program(&pixel_program, f, v);
+	aCenter_location = glGetAttribLocation(pixel_program.program, "aCenter");
+	aColor_location = glGetAttribLocation(pixel_program.program, "aColor");
 
 	glDisable(GL_DEPTH_TEST);
 	glEnable(GL_BLEND);
@@ -82,13 +95,39 @@ void clear_screen()
 
 void draw_pixel(float x, float y, int c)
 {
-	Matrix m;
+	int i;
 
-	u2gl_set_color(&pixel_program, color[c]);
+	if (dots == MAXDOTS)
+		return;
+	for (i = 0; i < 3; i++) {
+		int v = dots * 3 + i;
 
-	matrix_identity(m);
-	matrix_translate(m, x, 200 - y);
+		dot_pos[v][0] = x + obj[i * 3];
+		dot_pos[v][1] = 200 - y + obj[i * 3 + 1];
+		dot_center[v][0] = x;
+		dot_center[v][1] = 200 - y;
+		memcpy(dot_color[v], color[c], sizeof dot_color[v]);
+	}
+	dots++;
+}
 
-	u2gl_set_matrix(&pixel_program, m);
-	u2gl_draw_triangle_strip(&pixel_program, obj, 3);
+/* Draw the dots draw_pixel gathered, in order (each over those before) */
+void flush_pixels(void)
+{
+	GLuint a = pixel_program.aPosition_location;
+
+	glUseProgram(pixel_program.program);
+	glEnableVertexAttribArray(a);
+	glVertexAttribPointer(a, 2, GL_FLOAT, GL_FALSE, 0, dot_pos);
+	glEnableVertexAttribArray(aCenter_location);
+	glVertexAttribPointer(aCenter_location, 2, GL_FLOAT, GL_FALSE, 0,
+							dot_center);
+	glEnableVertexAttribArray(aColor_location);
+	glVertexAttribPointer(aColor_location, 3, GL_FLOAT, GL_FALSE, 0,
+							dot_color);
+	glDrawArrays(GL_TRIANGLES, 0, dots * 3);
+	glDisableVertexAttribArray(aColor_location);
+	glDisableVertexAttribArray(aCenter_location);
+	glDisableVertexAttribArray(a);
+	dots = 0;
 }
