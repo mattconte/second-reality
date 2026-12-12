@@ -62,5 +62,6 @@ music: the replayer's order, pattern, row and tick, the order list with its
 `+++` markers, each channel's scope, VU meter, sample, note, volume, panning
 and frequency, and the pattern around the row playing; while it's up, 1 to
 8 mute and unmute channels.
-`sh record.sh` records a run to an MP4 on the Desktop (with screcord, from
-`../screcord`), sound and all, `sh record.sh -u` too.
+`sh record.sh` records a run to an MP4 on the Desktop, sound and all,
+`sh record.sh -u` too, with [screcord](https://github.com/mattconte/screcord)
+cloned beside this repository (as `../screcord`).
