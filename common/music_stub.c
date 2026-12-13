@@ -382,6 +382,13 @@ int music_overlay_draw(int dw, int dh, const char *title)
 	return -1;
 }
 
+int music_overlay_channel(int key, int shift)
+{
+	(void)key;
+	(void)shift;
+	return -1;
+}
+
 void music_toggle_mute(int channel)
 {
 	(void)channel;

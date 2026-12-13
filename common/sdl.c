@@ -660,7 +660,9 @@ void poll_event()
 			} else if (overlay && !event.key.repeat &&
 			    event.key.keysym.sym >= SDLK_1 &&
 			    event.key.keysym.sym <= SDLK_9)
-				music_toggle_mute(event.key.keysym.sym - SDLK_1);
+				music_toggle_mute(music_overlay_channel(
+				    event.key.keysym.sym - SDLK_1,
+				    (event.key.keysym.mod & KMOD_SHIFT) != 0));
 			else if (!event.key.repeat &&
 			    event.key.keysym.sym == SDLK_SPACE && !fast) {
 				space_fast = 1;

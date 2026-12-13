@@ -43,12 +43,17 @@ int	music_rate(void);
 /* Player ticks played since music_play (STMIK's music frames) */
 long	music_ticks(void);
 
-/* The music overlay (O; common/music_overlay.cpp), for debugging the music:
-   the replayer's position and order list, each channel's scope, VU meter
-   and state, and the pattern around the row playing, drawn with GL over the
-   drawable (dw x dh, top left origin), title naming the part. Returns -1
-   if there's no music (always, the stub); a 0 x 0 drawable only asks. */
+/* The music overlay (O; common/music_overlay.cpp, claudemod's modoverlay),
+   for debugging the music: the replayer's position and order list, each
+   channel's scope, VU meter and state, and the pattern around the row
+   playing, drawn with GL over the drawable (dw x dh, top left origin),
+   title naming the part. Returns -1 if there's no music (always, the
+   stub); a 0 x 0 drawable only asks. */
 int	music_overlay_draw(int dw, int dh, const char *title);
+
+/* The channel the overlay has key 0-8 (1-9) mute, shift for the 10th on;
+   -1 if there's none */
+int	music_overlay_channel(int key, int shift);
 
 /* Mute or unmute a channel (0 up; kept across tunes) */
 void	music_toggle_mute(int channel);
