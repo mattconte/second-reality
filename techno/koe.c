@@ -459,7 +459,7 @@ int	doit1(int count)
 		_asm out dx,ax
 #endif
 
-		draw_doitfb();
+		draw_doitfb(0);
 		swap_buffers();
 		change_plane();
 
@@ -533,7 +533,7 @@ int	doit2(int count)
 		_asm out dx,ax
 #endif
 
-		draw_doitfb();
+		draw_doitfb(0);
 		swap_buffers();
 		change_plane();
 
@@ -682,7 +682,7 @@ int	doit3(int count)
 		_asm out dx,ax
 #endif
 
-		draw_doitfb();
+		draw_doitfb(320 - xpos);
 		swap_buffers();
 		change_plane();
 

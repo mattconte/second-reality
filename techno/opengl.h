@@ -1,7 +1,7 @@
 
 int init_opengl(void);
 void draw_quad(float, float, float, float, float, float, float, float);
-void draw_doitfb(void);
+void draw_doitfb(float shift);
 void draw_doit(void);
 void clear_screen(void);
 void setrgb(int, int, int, int);

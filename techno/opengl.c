@@ -230,12 +230,21 @@ void set_doit_flash(int c)
 	doit_boost[2] = (10 + c * 5 / 9) / 10.0f;
 }
 
-void draw_doitfb()
+/* The bands' picture, shift to the right (doit3's slide: the VGA panned
+   across a screen twice as wide, black on the left) */
+void draw_doitfb(float shift)
 {
+	float o[12];
+	int i;
+
+	for (i = 0; i < 12; i++)
+		o[i] = fb_obj[i] + (i % 3 == 0 ? shift : 0);
+	if (shift > 0)
+		clear_display();
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glUseProgram(doitfb_program.program);
 	u2gl_set_color(&doitfb_program, doit_boost);
-	u2gl_draw_textured_triangle_strip(&doitfb_program, fb_obj, 4);
+	u2gl_draw_textured_triangle_strip(&doitfb_program, o, 4);
 }
 
 void draw_doit()
