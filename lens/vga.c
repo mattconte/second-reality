@@ -6,7 +6,10 @@
  * tinted copies, lensex4 the background put back around it). Then a 400
  * line tweak mode with 4 lines a row (part3): the picture turned and zoomed
  * at 160x100, pixels in pairs. The paths are the ones the original
- * recorded (lensexp), the data LENS.EX0-4, EXB and EXP.
+ * recorded (lensexp), the data LENS.EX0-4, EXB and EXP. The picture
+ * (lensexb) is the released demo's, taken from LNS&ZOOM.EXE in SECOND.EXE:
+ * the source release's LENS.EXB (and MAIN/DATA's LNS&ZOOM.EXE) predate the
+ * pentagram on the forehead.
  */
 
 #include <stdio.h>
