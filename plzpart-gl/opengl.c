@@ -96,15 +96,22 @@ int init_opengl()
 {
 	GLuint v, f;
 	FILE *in;
+	size_t n;
 
 	view_width = 320;
 	view_height = 200;
 
+	/* (from the part's directory, as the other data: without it all
+	   would be black) */
 	in = fopen("plz.glsl", "r");
-	if (in != NULL) {
-		fread(fragment_shader_texture, 20000, 1, in);
-		fclose(in);
+	if (in == NULL) {
+		fprintf(stderr, "plzpart: can't read plz.glsl\n");
+		return -1;
 	}
+	n = fread(fragment_shader_texture, 1,
+				sizeof fragment_shader_texture - 1, in);
+	fclose(in);
+	fragment_shader_texture[n] = 0;
 
 	v = u2gl_compile_vertex_shader(vertex_shader_texture);
 	f = u2gl_compile_fragment_shader(fragment_shader_texture);

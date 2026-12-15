@@ -32,7 +32,8 @@ int main(int argc, char **argv)
 	if (vga_look())
 		return plz_vga();
 
-	init_opengl();
+	if (init_opengl() < 0)
+		return 1;
 
 	while (!dis_exit() && dis_musplus() < 0)
 		dis_waitb();
