@@ -3,9 +3,11 @@
 #include "graphics.h"
 #include "opengl.h"
 #include "common.h"
+#include "vga.h"
 
 extern void plz();
 extern void vect();
+int plz_vga(void);
 
 /* PLZ.C's timetable, in music frames: each drops the plasma off the
    screen (64 frames) and brings in the next. The original went on to a
@@ -25,6 +27,10 @@ int main(int argc, char **argv)
 
 	/* the original waits for the +++ at order 61 */
 	dis_music(1, 62, 0);
+
+	/* with -v, as the original drew it */
+	if (vga_look())
+		return plz_vga();
 
 	init_opengl();
 

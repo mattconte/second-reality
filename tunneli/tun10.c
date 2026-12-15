@@ -4,6 +4,7 @@
 #include "graphics.h"
 #include "../dis/dis.h"
 #include "tun10.h"
+#include "vga.h"
 
 const int veke = 1060;    /* frame count to exit */
 
@@ -113,6 +114,10 @@ int main(int argc, char **argv)
 
     /* in the demo, where glenz ends: 15 rows before the +++ at order 14 */
     dis_music(1, 13, 49);
+
+    /* with -v, as the original drew it */
+    if (vga_look())
+        return tunnel_vga();
 
     init_opengl();
 

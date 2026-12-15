@@ -6,6 +6,7 @@
 #include "../dis/dis.h"
 #include "graphics.h"
 #include "opengl.h"
+#include "vga.h"
 
 extern char lensex0[];
 extern char lensex1[];
@@ -14,6 +15,7 @@ extern char lensex3[];
 extern char lensex4[];
 extern char lensexp[];
 extern char lensexb[];
+int lens_vga(void);	/* vga.c */
 
 #define SAVEPATH
 
@@ -351,6 +353,10 @@ int main(int argc, char **argv)
 	   scroll, ending as part2 waits for 20 rows before the +++ at order 49;
 	   starting away from a +++ also skips the wait at the start */
 	dis_music(1, 47, 34);
+
+	/* with -v, as the original drew it */
+	if (vga_look())
+		return lens_vga();
 
 	init_opengl();
 

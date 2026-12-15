@@ -19,6 +19,7 @@
 #include "opengl.h"
 #include "c.h"
 #include "cd.h"
+#include "visuvga.h"
 
 extern int avistan[];
 
@@ -94,6 +95,8 @@ void vid_window(int x1,int x2,int y1,int y2,int z1,int z2)
 	projclipz[CLIPMIN] = z1;
 	projclipz[CLIPMAX] = z2;
 
+	if (vga_look())
+		return;
 	set_window(x1, y1, (x2 - x1) + 1, (y2 - y1) + 1);
 }
 
@@ -108,6 +111,8 @@ void vid_window(int x1,int x2,int y1,int y2,int z1,int z2)
 
 void vid_init(int mode)
 {
+	if (vga_look())
+		visu_vga_init(mode);
 }
 	
 /*
@@ -133,6 +138,10 @@ void vid_setpal(char *pal)
 {
 	int i;
 
+	if (vga_look()) {
+		visu_vga_setpal(pal);
+		return;
+	}
 	for (i = 0; i < 256; i++) {
 		int p = i * 3;
 		setrgb(i, pal[p], pal[p + 1], pal[p + 2], 1.0f);
@@ -147,6 +156,10 @@ void vid_setpal(char *pal)
 */
 void vid_clear()
 {
+	if (vga_look()) {
+		visu_vga_clear(0);
+		return;
+	}
 	clear_screen();
 }
 
@@ -158,6 +171,10 @@ void vid_clear()
 */
 void vid_clear255()
 {
+	if (vga_look()) {
+		visu_vga_clear(255);
+		return;
+	}
 	clear_screen();
 }
 
@@ -170,6 +187,10 @@ void vid_clear255()
 
 void vid_clearbg(char *bg)
 {
+	if (vga_look()) {
+		visu_vga_clearbg(bg);
+		return;
+	}
 	draw_background(bg);
 }
 
@@ -200,5 +221,7 @@ _vid_setswitch ENDP
 
 void vid_setswitch(int a,int b)
 {
+	if (vga_look())
+		visu_vga_setswitch(a, b);
 }
 

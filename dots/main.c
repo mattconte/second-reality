@@ -6,6 +6,7 @@
 #include "../dis/dis.h"
 #include "dots.h"
 #include "sin1024.h"
+#include "vga.h"
 
 #define MAXDOTS 1024
 #define BOTTOM 8000
@@ -277,6 +278,10 @@ int main(int argc, char **argv)
 
 	/* in the demo, from the +++ at order 76 to 4 rows before the one at 87 */
 	dis_music(1, 77, 0);
+
+	/* with -v, as the original drew it */
+	if (vga_look())
+		return dots_vga();
 
 	init_opengl();
 

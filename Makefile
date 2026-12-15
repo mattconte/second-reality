@@ -61,7 +61,7 @@ endif
 
 COMMON_SRCS	:= sin1024.c sdl.c u2gl.c matrix.c resource.c vga.c xbr.c scrollmap.c \
 		   glload.c
-VISU_SRCS	:= avid.c visu.c acalc.c adata.c avistan.c adraw.c opengl.c
+VISU_SRCS	:= avid.c visu.c acalc.c adata.c avistan.c adraw.c opengl.c vga.c
 
 LIBCOMMON	:= $(B)/libsrcommon.a
 LIBDIS		:= $(B)/libsrdis.a
@@ -80,7 +80,7 @@ cred_SRCS	:= main.c gl.c
 ddstars_DIR	:= ddstars
 ddstars_SRCS	:= main.c gl.c
 dots_DIR	:= dots
-dots_SRCS	:= main.c opengl.c
+dots_SRCS	:= main.c opengl.c vga.c
 endlogo_DIR	:= end
 endlogo_SRCS	:= main.c
 endscrl_DIR	:= endscrl
@@ -88,11 +88,11 @@ endscrl_SRCS	:= main.c gl.c
 mntscrl_DIR	:= forest
 mntscrl_SRCS	:= main.c gl.c
 glenz_DIR	:= glenz
-glenz_SRCS	:= vec.c main.c zoomer.c math.c mathsin.c opengl.c
+glenz_SRCS	:= vec.c main.c zoomer.c math.c mathsin.c opengl.c vga.c
 jplogo_DIR	:= jplogo
 jplogo_SRCS	:= main.c sin1024.c gl.c
 lens_DIR	:= lens
-lens_SRCS	:= main.c opengl.c
+lens_SRCS	:= main.c opengl.c vga.c
 pam_DIR		:= pam
 pam_SRCS	:= main.c
 panic_DIR	:= panic
@@ -100,11 +100,11 @@ panic_SRCS	:= main.c gl.c
 plzcube_DIR	:= plzcube
 plzcube_SRCS	:= main.c plzvga.c tables.c
 plzpart_DIR	:= plzpart-gl
-plzpart_SRCS	:= opengl.c main.c
+plzpart_SRCS	:= opengl.c main.c vga.c
 koe_DIR		:= techno
 koe_SRCS	:= koe.c koea.c koeb.c opengl.c circle.c troll.c
 tun10_DIR	:= tunneli
-tun10_SRCS	:= tun10.c ballgen2.c singen.c opengl.c
+tun10_SRCS	:= tun10.c ballgen2.c singen.c opengl.c vga.c
 rayscrl_DIR	:= water
 rayscrl_SRCS	:= main.c gl.c
 u2a_DIR		:= visu/c

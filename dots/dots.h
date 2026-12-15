@@ -16,5 +16,6 @@ struct dot {
 int init_opengl(void);
 void draw_dot(struct dot *);
 void flush_dots(void);
+int dots_vga(void);
 
 #endif

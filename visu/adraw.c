@@ -17,6 +17,8 @@
 #include "opengl.h"
 #include "c.h"
 #include "cd.h"
+#include "graphics.h"
+#include "visuvga.h"
 
 int newlight[] = { 12118,10603,3030 };
 
@@ -99,6 +101,10 @@ void draw_polylist(polylist *l,polydata *d,fvlist *v,pvlist *pv, nlist *n,int f)
 	short projvert[32];
 	int normals[48];
 
+	if (vga_look()) {
+		visu_vga_draw_polylist(l, d, v, pv, n, f);
+		return;
+	}
 	if (!(f & F_VISIBLE))
 		return;
 

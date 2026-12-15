@@ -4,6 +4,7 @@
 #include <stdlib.h>
 //#include <malloc.h>
 #include "graphics.h"
+#include "vga.h"
 #include "../dis/dis.h"
 #include "../opengl.h"
 #include "../cd.h"
@@ -34,7 +35,7 @@ struct s_scl
 } scenelist[64];
 int scl=0,sclp=0;
 
-char	fpal[768];
+signed char	fpal[768];
 
 #define MAXOBJ 256
 
@@ -143,53 +144,346 @@ void _loadds copper2(void)
 	if(cl[clr].ready)
 	{
 		cl[(clr-1)&3].ready=2;
-		//vid_setswitch(-1,clr);
+		vid_setswitch(-1,clr);
 		copperdelay=cl[clr].frames;
 		clr++; clr&=3;
 	}
 	else avgrepeat++;
 }
 
-void	fadeset(char *vram)
+/* the white rectangle the jelly fades to, in the page at base: 252 and 254
+   around it, 253 in it (the original's memset at 252 for 64 on the first
+   rows is kept) */
+static void fill(unsigned base, int off, int c, int n)
 {
-#if 0
+	while(n--) vga_write(base+off++,c);
+}
+
+static void fadeset(unsigned base)
+{
 	int	y;
-	outp(0x3c4,2);
-	outp(0x3c5,15);
+	vga_outpw(0x3c4,0x0f02);
 	for(y=0;y<25;y++)
 	{
-		memset(vram+y*80+0,0,17);
-		memset(vram+y*80+17,252,47);
-		outp(0x3c4,2);
-		outp(0x3c5,2+4+8);
-		*(vram+y*80+63)=0;
-		outp(0x3c4,2);
-		outp(0x3c5,15);
-		memset(vram+y*80+252,0,16);
+		fill(base,y*80+0,0,17);
+		fill(base,y*80+17,252,47);
+		vga_outpw(0x3c4,0x0e02);
+		vga_write(base+y*80+63,0);
+		vga_outpw(0x3c4,0x0f02);
+		fill(base,y*80+252,0,16);
 	}
 	for(y=25;y<175;y++)
 	{
-		memset(vram+y*80+0,254,17);
-		memset(vram+y*80+17,253,47);
-		outp(0x3c4,2);
-		outp(0x3c5,2+4+8);
-		*(vram+y*80+63)=254;
-		outp(0x3c4,2);
-		outp(0x3c5,15);
-		memset(vram+y*80+64,254,16);
+		fill(base,y*80+0,254,17);
+		fill(base,y*80+17,253,47);
+		vga_outpw(0x3c4,0x0e02);
+		vga_write(base+y*80+63,254);
+		vga_outpw(0x3c4,0x0f02);
+		fill(base,y*80+64,254,16);
 	}
-	for(y<175;y<200;y++)
+	for(;y<200;y++)
 	{
-		memset(vram+y*80+0,0,17);
-		memset(vram+y*80+17,252,47);
-		outp(0x3c4,2);
-		outp(0x3c5,2+4+8);
-		*(vram+y*80+63)=0;
-		outp(0x3c4,2);
-		outp(0x3c5,15);
-		memset(vram+y*80+64,0,16);
+		fill(base,y*80+0,0,17);
+		fill(base,y*80+17,252,47);
+		vga_outpw(0x3c4,0x0e02);
+		vga_write(base+y*80+63,0);
+		vga_outpw(0x3c4,0x0f02);
+		fill(base,y*80+64,0,16);
 	}
-#endif
+}
+
+/* draw the objects that are on, as seen from the camera, farthest first */
+static void draw_scene(int fov)
+{
+	int	a,b,c;
+	long	dis;
+	object	*o;
+
+	// Field of vision
+	vid_cameraangle(fov);
+	// Calc matrices and add to order list (only enabled objects)
+	ordernum=0;
+	/* start at 1 to skip camera */
+	for(a=1;a<conum;a++) if(co[a].on)
+	{
+		order[ordernum++]=a;
+		o=co[a].o;
+		memcpy(o->r,o->r0,sizeof(rmatrix));
+		calc_applyrmatrix(o->r,&cam);
+		b=o->pl[0][1]; // center vertex
+		if(co[a].o->name[1]=='_') co[a].dist=1000000000L;
+		else co[a].dist=calc_singlez(b,o->v0,o->r);
+		if(currframe>900*2 && currframe<1100*2)
+		{
+			if(co[a].o->name[1]=='s' &&
+			   co[a].o->name[2]=='0' &&
+			   co[a].o->name[3]=='1')
+			   	co[a].dist=1L;
+		}
+	}
+	for(a=0;a<ordernum;a++) 
+	{
+		dis=co[c=order[a]].dist;
+		for(b=a-1;b>=0 && dis>co[order[b]].dist;b--)
+			order[b+1]=order[b];
+		order[b+1]=c;
+	}
+	// Draw
+	for(a=0;a<ordernum;a++)
+	{
+		//int	x,y;
+		o=co[order[a]].o;
+		vis_drawobject(o);
+	}
+}
+
+/* parse the animation stream for repeat frames; 3 for an object that
+   isn't there */
+static int advance(int repeat, int *pfov)
+{
+	int	a,b,onum;
+	long	pflag,l;
+	rmatrix	*r;
+
+	while(repeat-- && !xit)
+	{
+	// parse animation stream for 1 frame
+	onum=0;
+	while(!xit)
+	{
+		a=*sp++;
+		if(a==0xff)
+		{
+			a=*sp++;
+			if(a<=0x7f)
+			{
+				*pfov=a<<8;
+				break;
+			}
+			else if(a==0xff) 
+			{
+				resetscene();
+				xit=1;
+				continue;
+			}
+		}
+		if((a&0xc0)==0xc0)
+		{
+			onum=((a&0x3f)<<4);
+			a=*sp++;
+		}
+		onum=(onum&0xff0)|(a&0xf);
+		b=0;
+		switch(a&0xc0)
+		{
+		case 0x80 : b=1; co[onum].on=1; break;
+		case 0x40 : b=1; co[onum].on=0; break;
+		}
+		
+		#ifdef DEBUG
+		if(b) fprintf(fr,"[%i (%s) ",onum,co[onum].on?"on":"off");
+		else fprintf(fr,"[%i (--) ",onum);
+		#endif
+		if(onum>=conum)
+		{
+			return(3);
+		}
+		
+		r=co[onum].o->r0;
+		
+		pflag=0;
+		switch(a&0x30)
+		{
+		case 0x00 : break;
+		case 0x10 : pflag|=*sp++; break;
+		case 0x20 : pflag|=sp[0]; 
+			    pflag|=(long)sp[1]<<8; 
+			    sp+=2; break;
+		case 0x30 : pflag|=sp[0]; 
+			    pflag|=(long)sp[1]<<8; 
+			    pflag|=(long)sp[2]<<16; 
+			    sp+=3; break;
+		}
+		
+		#ifdef DEBUG
+		fprintf(fr,"pfl:%06lX",pflag);
+		#endif
+		
+		l=lsget(pflag);
+		r->x+=l;
+		l=lsget(pflag>>2);
+		r->y+=l;
+		l=lsget(pflag>>4);
+		r->z+=l;
+		
+		#ifdef DEBUG
+		fprintf(fr," XYZ:(%i,%i,%i)",r->x,r->y,r->z);
+		#endif
+
+		if(pflag&0x40)
+		{ // word matrix
+			for(b=0;b<9;b++) if(pflag&(0x80<<b))
+			{
+				r->m[b]+=lsget(2);
+			}
+		}
+		else
+		{ // byte matrix
+			for(b=0;b<9;b++) if(pflag&(0x80<<b))
+			{
+				r->m[b]+=lsget(1);
+			}
+		}
+
+		#ifdef DEBUG
+		fprintf(fr,"]\n");
+		#endif
+	}
+	}
+	return(0);
+}
+
+static void setfpal(void)
+{
+	int	a;
+	for(a=0;a<768;a++) vga_dac[a]=fpal[a];
+}
+
+/* -v: U2E as it ran on the VGA: the jelly's screen (or a white one) fades
+   to the white rectangle, that to the wide one, then the city is drawn
+   into the four pages as U2A does, a frame each two retraces */
+static int u2e_vga(void)
+{
+	int	a,b,fov,ord,row,jellywas;
+	char	*cp;
+
+	/* the jelly left its mode (U2E.C asked the BIOS for it) */
+	jellywas=dis_indemo();
+	if(!jellywas)
+	{
+		vid_init(1);
+		for(a=0;a<768;a++) fpal[a]=0;
+		for(a=3;a<64*3;a++) fpal[a]=63;
+	}
+	else for(a=0;a<768;a++) fpal[a]=vga_dac[a];
+
+	for(b=0;b<33 && !dis_exit();b++)
+	{
+		for(a=3;a<768-6;a++)
+		{
+			fpal[a]+=2;
+			if(fpal[a]>63) fpal[a]=63;
+		}
+		vga_frame();
+		setfpal();
+	}
+	for(b=0;b<16;b++) vga_frame();
+
+	fadeset(0x0000);
+	vga_frame();
+	vga_outp(0x3d4,9);
+	a=vga_inp(0x3d5);
+	vga_outp(0x3d5,(a&0xf0)|0x80);
+	vga_frame();
+	fadeset(0x4000);
+	fadeset(0x8000);
+	fadeset(0xc000);
+
+	for(b=0;b<16;b++) vga_frame();
+
+	for(b=0;b<33 && !dis_exit();b++)
+	{
+		for(a=3;a<768-9;a++)
+		{
+			fpal[a]-=2;
+			if(fpal[a]<0) fpal[a]=0;
+		}
+		for(a=768-9;a<768-3;a++)
+		{
+			fpal[a]+=2;
+			if(fpal[a]>63) fpal[a]=63;
+		}
+		vga_frame();
+		setfpal();
+	}
+	vid_init(11);
+	cp=(char *)(scenem+16);
+	cp[255*3+0]=0;
+	cp[255*3+1]=0;
+	cp[255*3+2]=0;
+	cp[252*3+0]=0;
+	cp[252*3+1]=0;
+	cp[252*3+2]=0;
+	cp[253*3+0]=63;
+	cp[253*3+1]=63;
+	cp[253*3+2]=63;
+	cp[254*3+0]=63;
+	cp[254*3+1]=63;
+	cp[254*3+2]=63;
+	vid_setpal(cp);
+	vid_window(0L,319L,25L,174L,512L,9999999L);
+
+	vga_setcopper(2,copper2);
+	xit=0;
+
+	while(!dis_exit())
+	{
+		if(!dis_muspos(&ord,&row) || ord>18) break;
+		vga_poll();
+	}
+
+	coppercnt=0;
+	syncframe=0;
+	avgrepeat=1;
+	cl[0].ready=0;
+	cl[1].ready=0;
+	cl[2].ready=0;
+	cl[3].ready=1;
+	fov=8704;
+	while(!dis_exit() && !xit)
+	{
+	    if(!firstframe)
+	    {
+		deadlock=0;
+		while(cl[clw].ready)
+		{
+			if(deadlock>16) break;
+			vga_poll();
+		}
+		// Draw to free frame
+		vid_setswitch(clw,-1);
+		vid_clear255();
+		draw_scene(fov);
+	    } else { syncframe=0; firstframe=0; coppercnt=1; }
+		// calculate how many frames late of schedule
+		a=(syncframe-currframe);
+		repeat=a+1;
+		if(repeat<0) repeat=0;
+		if(repeat==0) cl[clw].frames=1;
+		else cl[clw].frames=repeat;
+		cl[clw].ready=1;
+		clw++; clw&=3;
+		// advance that many frames
+		repeat=(repeat+1)/2;
+		currframe+=repeat*2;
+		if(advance(repeat,&fov)) return(3);
+	}
+	vga_setcopper(2,NULL);
+
+	/* to white, the colors a place off (the DAC written from 255) */
+	for(a=0;a<768;a++) fpal[a]=vga_dac[a];
+	for(b=0;b<16 && !dis_exit();b++)
+	{
+		for(a=0;a<768;a++)
+		{
+			fpal[a]+=4;
+			if(fpal[a]>63) fpal[a]=63;
+		}
+		vga_frame();
+		vga_outp(0x3c8,255);
+		for(a=0;a<768;a++) vga_outp(0x3c9,fpal[a]);
+	}
+	return(0);
 }
 
 int main(int argc,char *argv[])
@@ -315,6 +609,11 @@ int main(int argc,char *argv[])
 			fprintf(stderr, "Can't init graphics\n");
 			return -1;
 		};
+
+		if (vga_look()) {
+			dis_music(0, 18, 0);
+			return u2e_vga();
+		}
 
 		init_opengl();
 		set_fps(35);	/* the animation: a frame every 2 retraces */
@@ -463,13 +762,6 @@ int main(int argc,char *argv[])
 	fov=8704;
 	while(!dis_exit() && !xit)
 	{
-		int onum;
-		long pflag;
-		long dis;
-		long l;
-		object *o;
-		rmatrix *r;
-
 	    if(!firstframe)
 	    {
  		deadlock=0;
@@ -482,42 +774,7 @@ int main(int argc,char *argv[])
 		// Draw to free frame
 		//vid_setswitch(clw,-1);
 		vid_clear255();
-		// Field of vision
-		vid_cameraangle(fov);
-		// Calc matrices and add to order list (only enabled objects)
-		ordernum=0;
-		/* start at 1 to skip camera */
-		for(a=1;a<conum;a++) if(co[a].on)
-		{
-			order[ordernum++]=a;
-			o=co[a].o;
-			memcpy(o->r,o->r0,sizeof(rmatrix));
-			calc_applyrmatrix(o->r,&cam);
-			b=o->pl[0][1]; // center vertex
-			if(co[a].o->name[1]=='_') co[a].dist=1000000000L;
-			else co[a].dist=calc_singlez(b,o->v0,o->r);
-			if(currframe>900*2 && currframe<1100*2)
-			{
-				if(co[a].o->name[1]=='s' &&
-				   co[a].o->name[2]=='0' &&
-				   co[a].o->name[3]=='1')
-				   	co[a].dist=1L;
-			}
-		}
-		for(a=0;a<ordernum;a++) 
-		{
-			dis=co[c=order[a]].dist;
-			for(b=a-1;b>=0 && dis>co[order[b]].dist;b--)
-				order[b+1]=order[b];
-			order[b+1]=c;
-		}
-		// Draw
-		for(a=0;a<ordernum;a++)
-		{
-			//int	x,y;
-			o=co[order[a]].o;
-			vis_drawobject(o);
-		}
+		draw_scene(fov);
 		// **** Drawing completed **** //
 	    } else { syncframe=0; firstframe=0; coppercnt=1; }
 		// calculate how many frames late of schedule
@@ -536,101 +793,7 @@ int main(int argc,char *argv[])
 		// advance that many frames
 		//repeat=(repeat+1)/2;
 		currframe+=repeat*2;
-	    while(repeat-- && !xit)
-	    {
-		// parse animation stream for 1 frame
-		onum=0;
-		while(!xit)
-		{
-			a=*sp++;
-			if(a==0xff)
-			{
-				a=*sp++;
-				if(a<=0x7f)
-				{
-					fov=a<<8;
-					break;
-				}
-				else if(a==0xff) 
-				{
-					resetscene();
-					xit=1;
-					continue;
-				}
-			}
-			if((a&0xc0)==0xc0)
-			{
-				onum=((a&0x3f)<<4);
-				a=*sp++;
-			}
-			onum=(onum&0xff0)|(a&0xf);
-			b=0;
-			switch(a&0xc0)
-			{
-			case 0x80 : b=1; co[onum].on=1; break;
-			case 0x40 : b=1; co[onum].on=0; break;
-			}
-			
-			#ifdef DEBUG
-			if(b) fprintf(fr,"[%i (%s) ",onum,co[onum].on?"on":"off");
-			else fprintf(fr,"[%i (--) ",onum);
-			#endif
-			if(onum>=conum)
-			{
-				return(3);
-			}
-			
-			r=co[onum].o->r0;
-			
-			pflag=0;
-			switch(a&0x30)
-			{
-			case 0x00 : break;
-			case 0x10 : pflag|=*sp++; break;
-			case 0x20 : pflag|=sp[0]; 
-				    pflag|=(long)sp[1]<<8; 
-				    sp+=2; break;
-			case 0x30 : pflag|=sp[0]; 
-				    pflag|=(long)sp[1]<<8; 
-				    pflag|=(long)sp[2]<<16; 
-				    sp+=3; break;
-			}
-			
-			#ifdef DEBUG
-			fprintf(fr,"pfl:%06lX",pflag);
-			#endif
-			
-			l=lsget(pflag);
-			r->x+=l;
-			l=lsget(pflag>>2);
-			r->y+=l;
-			l=lsget(pflag>>4);
-			r->z+=l;
-			
-			#ifdef DEBUG
-			fprintf(fr," XYZ:(%i,%i,%i)",r->x,r->y,r->z);
-			#endif
-
-			if(pflag&0x40)
-			{ // word matrix
-				for(b=0;b<9;b++) if(pflag&(0x80<<b))
-				{
-					r->m[b]+=lsget(2);
-				}
-			}
-			else
-			{ // byte matrix
-				for(b=0;b<9;b++) if(pflag&(0x80<<b))
-				{
-					r->m[b]+=lsget(1);
-				}
-			}
-
-			#ifdef DEBUG
-			fprintf(fr,"]\n");
-			#endif
-		}
-	    }
+		if(advance(repeat,&fov)) return(3);
 	}
 	dis_setcopper(2,NULL);
 

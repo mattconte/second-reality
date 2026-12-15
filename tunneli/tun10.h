@@ -19,5 +19,6 @@ void flush_pixels(void);
 void init_opengl(void);
 void ballgen(void);
 void singen(void);
+int tunnel_vga(void);
 
 #endif

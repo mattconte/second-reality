@@ -46,6 +46,7 @@ void	vid_clear255(void);
 void	vid_clearbg(char *);
 void	vid_skyclear(char *sky);
 void	vid_switch(void);
+void	vid_setswitch(int,int);
 void	vid_waitb(void);
 void	vid_drawpolylist(polylist *,polydata *,vlist *,pvlist *,nlist *); // OBSOLOTE, USE draw_polylist
 void	vid_pic320200(char *,int,int);

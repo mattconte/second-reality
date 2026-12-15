@@ -10,6 +10,8 @@
 #include "glenz.h"
 #include "vga.h"
 #include "xbr.h"
+
+int glenz_vga(void);	/* vga.c */
 #include "vec.h"
 #include "sin1024.h"
 
@@ -357,6 +359,9 @@ int main(int argc, char **argv)
 
     zoomer2();
     xbr_vga_present(NULL);
+
+    /* with -v, as the original drew it */
+    if(vga_look()) return glenz_vga();
 
     init_opengl();
 
