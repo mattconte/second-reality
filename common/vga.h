@@ -51,6 +51,13 @@ SR_API void	vga_set_present(void (*fn)(void));
 /* Fast (-u), show the screen at only every nth retrace (1, as reset, all):
    the clock jumps over the rest, so the part goes n times as fast */
 SR_API void	vga_fast_skip(int n);
+/* Show each screen as the mean of it and the last retrace's (0, as reset,
+   off): for a part that alternates two screens each retrace, which a CRT
+   showed as one, blended. Not fast, it shows a frame for each of the
+   display's, cross-faded between the last two retraces' by the time, a
+   retrace late (vga_frame and vga_poll show them while waiting), as a
+   display that isn't 70 Hz would otherwise drop or repeat retraces */
+SR_API void	vga_blend(int on);
 
 /* The screen in a 256 color mode as color indices, 320 a row, a row for
    each the CRTC shows (scan lines shown twice count once): returns the

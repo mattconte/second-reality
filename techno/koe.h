@@ -10,5 +10,6 @@ void asmbox(int, float, float, float, float, float, float, float, float);
 void setpalarea(char *, int, int);
 void change_plane(void);
 void troll(void);
+int koe_vga(void);	/* vga.c: -v */
 
 #endif

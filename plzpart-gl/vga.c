@@ -157,7 +157,9 @@ static void copper2(void)
 }
 
 /* ASMYT.ASM: setplzparas and plzline, a line's 84 bytes into the planes
-   the map mask selects, from vseg's offset on */
+   the map mask selects, from vseg's offset on. setplzparas patches each
+   instruction's whole displacement, so the ccc*32 and ccc*64 written in
+   plzline's template don't count */
 static int c1, c2, c3, c4;
 
 static void setplzparas(int a, int b, int c, int d)
@@ -171,9 +173,9 @@ static void plzline(int y, unsigned offset)
 
 	for (ccc = 0; ccc < 84; ccc++) {
 		int bx = peekw(LSINI16 + c2 * 2 + (80 - ccc) * 8 + y * 2);
-		int v = poro[(PSINI + c1 + ccc * 40 + bx) & 0xffff];
+		int v = poro[(PSINI + c1 + ccc * 8 + bx) & 0xffff];
 
-		bx = peekw(LSINI4 + c4 * 2 + ccc * 96 + y * 2);
+		bx = peekw(LSINI4 + c4 * 2 + ccc * 32 + y * 2);
 		v += poro[(PSINI + c3 + (80 - ccc) * 4 + bx + y * 2) & 0xffff];
 		vga_write(offset + ccc, v);
 	}
@@ -285,6 +287,9 @@ int plz_vga(void)
 	dis_setmframe(0);
 
 	init_plz();
+	/* the pompota's two screens, a retrace each, as the CRT blended
+	   them */
+	vga_blend(1);
 	cop_drop = 128;
 	cop_fadepal = pals[curpal++];
 
@@ -335,5 +340,6 @@ int plz_vga(void)
 	cop_plz = 0;
 	vga_setcopper(1, NULL);
 	vga_setcopper(2, NULL);
+	vga_blend(0);
 	return 0;
 }

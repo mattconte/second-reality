@@ -17,6 +17,12 @@ static unsigned char latch[4];
 static void (*copper[3])(void);
 static void (*presenter)(void);
 static int fast_skip = 1, skipped;	/* vga_fast_skip */
+static int blend;			/* vga_blend */
+static unsigned char blend_prev[640 * 400 * 3];	/* the last retrace's screen */
+/* blending: the frames (each two retraces' mean) at the last two retraces,
+   shown between them on the display's clock */
+static unsigned char frame_prev[640 * 400 * 3], frame_cur[640 * 400 * 3];
+static Uint64 last_show;
 
 
 void vga_setmode(int mode)
@@ -78,6 +84,7 @@ void vga_reset(void)
 	memset(copper, 0, sizeof copper);
 	presenter = NULL;
 	fast_skip = 1;
+	blend = 0;
 	seqi = gci = crtci = attri = 0;
 	dacw = dacr = dacc = 0;
 }
@@ -300,27 +307,40 @@ void vga_set_present(void (*fn)(void))
 	presenter = fn;
 }
 
+/* the screen as the VGA shows it now, into rgb (640x400) */
+static void scan_screen(unsigned char *rgb)
+{
+	if (textmode)
+		memset(rgb, 0, 640 * 400 * 3);
+	else
+		scan(rgb);
+}
+
+void vga_blend(int on)
+{
+	if (on && !blend) {
+		scan_screen(blend_prev);
+		memcpy(frame_prev, blend_prev, sizeof frame_prev);
+		memcpy(frame_cur, blend_prev, sizeof frame_cur);
+	}
+	blend = on;
+}
+
 void vga_fast_skip(int n)
 {
 	fast_skip = n > 1 ? n : 1;
 }
 
-static void present(void)
+/* rgb (640x400) on the window */
+static void show(const unsigned char *rgb)
 {
 	static struct u2gl_program prog;
 	static GLuint tex;
-	static unsigned char rgb[640 * 400 * 3];
 	static float obj[12] = {
 		0, 0, 0,   320, 0, 0,   0, 400, 0,   320, 400, 0
 	};
 	static float tc[8] = { 0, 1,  1, 1,  0, 0,  1, 0 };
 
-	if (fast_skip > 1 && demo_fast() && ++skipped % fast_skip)
-		return;
-	if (presenter) {
-		presenter();
-		return;
-	}
 	if (!prog.program) {
 		u2gl_create_program(&prog,
 			u2gl_compile_fragment_shader(fragment_shader),
@@ -335,11 +355,6 @@ static void present(void)
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	}
-
-	if (textmode)
-		memset(rgb, 0, sizeof rgb);
-	else
-		scan(rgb);
 
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glViewport(0, 0, window_width, window_height);
@@ -358,6 +373,61 @@ static void present(void)
 /* The 70 Hz retrace clock */
 static Uint64 next;
 
+/* blending, on the display's clock (not fast): between the last two
+   retraces' frames as far as the time is between them, a retrace late, so
+   a display that isn't 70 Hz shows each step of a moving picture instead
+   of dropping or repeating some */
+static int smooth(void)
+{
+	return blend && !presenter && !demo_fast();
+}
+
+static void show_between(void)
+{
+	static unsigned char rgb[640 * 400 * 3];
+	Uint64 period = demo_clock_freq() / 70, now = demo_clock();
+	Uint64 t = now + period > next ? now + period - next : 0;
+	int w = t >= period ? 256 : (int)(t * 256 / period), i;
+
+	for (i = 0; i < (int)sizeof rgb; i++)
+		rgb[i] = (unsigned char)((frame_prev[i] * (256 - w) +
+					  frame_cur[i] * w + 128) >> 8);
+	last_show = now;
+	show(rgb);
+}
+
+static void present(void)
+{
+	static unsigned char rgb[640 * 400 * 3];
+
+	if (fast_skip > 1 && demo_fast() && ++skipped % fast_skip)
+		return;
+	if (presenter) {
+		presenter();
+		return;
+	}
+	scan_screen(rgb);
+	if (blend) {
+		/* the mean of this retrace's screen and the last one's */
+		int i;
+
+		memcpy(frame_prev, frame_cur, sizeof frame_prev);
+		for (i = 0; i < (int)sizeof rgb; i++) {
+			int c = rgb[i];
+
+			frame_cur[i] = (unsigned char)((c + blend_prev[i] + 1) >> 1);
+			blend_prev[i] = (unsigned char)c;
+		}
+		if (!demo_fast()) {
+			show_between();
+			return;
+		}
+		show(frame_cur);
+		return;
+	}
+	show(rgb);
+}
+
 int vga_poll(void)
 {
 	Uint64 period = demo_clock_freq() / 70;
@@ -367,23 +437,40 @@ int vga_poll(void)
 	if (!next)
 		next = now;
 	if (now < next) {
-		demo_spin();
+		/* blending: a frame for each of the display's (the swap waits
+		   for it), not more than 240 a second */
+		if (smooth() && now - last_show >= demo_clock_freq() / 240)
+			show_between();
+		else
+			demo_spin();
 		return 0;
 	}
 	n = 1 + (int)((now - next) / period);
 	next += n * period;
 	if (n > 70)			/* a long pause: don't race to catch up */
 		n = 70;
-	for (i = 0; i < n; i++)
+	for (i = 0; i < n; i++) {
 		for (c = 0; c < 3; c++)
 			if (copper[c])
 				copper[c]();
+		/* blending: the retrace before the one shown */
+		if (blend && i == n - 2 && !presenter)
+			scan_screen(blend_prev);
+	}
 	present();
 	return n;
 }
 
 int vga_frame(void)
 {
+	int n;
+
+	if (smooth() && next) {
+		/* showing frames until the retrace */
+		while ((n = vga_poll()) == 0)
+			;
+		return n;
+	}
 	if (next)
 		demo_wait_until(next);
 	return vga_poll();

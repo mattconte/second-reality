@@ -269,6 +269,8 @@ int main(int argc,char *argv[])
 		}
 	}
 	
+	if(vga_look()) return koe_vga();
+
 	while(!dis_exit() && dis_musplus()<-4) ;
 	dis_setmframe(0);
 

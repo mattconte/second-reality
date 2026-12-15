@@ -132,28 +132,18 @@ static const char fragment_shader_doit[] =
    corner the quarters meet at: uRings holds the band number for a
    distance (init_rings), so the bands are worked out for each pixel of
    the window, their edges smoothed over a pixel, and the over rings wave
-   smoothly down the screen. With -v (uVga), as the VGA showed them: the
-   pictures' 320x200 pixels, the wave a whole pixel a scan line. */
+   smoothly down the screen. (-v shows the VGA itself: vga.c.) */
 static const char fragment_shader_vga[] =
 "precision highp float;\n"
-"uniform sampler2D uCircle;\n"
-"uniform sampler2D uCircle2;\n"
 "uniform sampler2D uPal;\n"
 "uniform sampler2D uRings;\n"
 "uniform vec2 uScrn;\n"
 "uniform vec2 uOver;\n"
 "uniform vec3 uWave;\n"
 "uniform vec2 uSize;\n"
-"uniform float uVga;\n"
 "varying vec3 vPosition;\n"
 "\n"
 "const float PI2 = 6.2831853;\n"
-"\n"
-"float quad(sampler2D t, vec2 v) {\n"
-"    vec2 q = vec2(v.x < 320.0 ? v.x : 639.0 - v.x,\n"
-"                  v.y < 200.0 ? v.y : 399.0 - v.y);\n"
-"    return floor(texture2D(t, (q + 0.5) / vec2(320.0, 200.0)).r * 255.0 + 0.5);\n"
-"}\n"
 "\n"
 "vec3 color(float c) {\n"
 "    return texture2D(uPal, vec2((c + 0.5) / 16.0, 0.5)).rgb;\n"
@@ -184,21 +174,6 @@ static const char fragment_shader_vga[] =
 "void main() {\n"
 "    vec2 s = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y)\n"
 "             * vec2(320.0, 200.0) / uSize;\n"
-"    if (uVga > 0.5) {\n"
-"        s = floor(s);\n"
-"        float c = quad(uCircle, s + uScrn);\n"
-"        if (uWave.z > 0.5) {\n"
-	     /* power0[power][sin1024[...] >> 3], the sine 9 entries
-		further on each line (koea.asm @@cp1) */
-"            float a = (uWave.y + 9.0 * (s.y + 1.0)) * PI2 / 1024.0;\n"
-"            float sn = floor(floor(255.0 * sin(a) + 0.5) / 8.0);\n"
-"            float sh = sn * uWave.x / 15.0;\n"
-"            sh = sh < 0.0 ? ceil(sh) : floor(sh);\n"
-"            c += 8.0 * quad(uCircle2, vec2(s.x + uOver.x + sh, s.y + uOver.y));\n"
-"        }\n"
-"        gl_FragColor = vec4(color(c), 1.0);\n"
-"        return;\n"
-"    }\n"
 "    vec3 e1 = edge(band(s + uScrn, 0.25));\n"
 "    vec3 e2 = vec3(0.0, 0.0, 1.0);\n"
 "    if (uWave.z > 0.5) {\n"
@@ -223,7 +198,7 @@ static float tex_coords[] = {
 //static int doitfb_location;
 //static int interfb_location;
 
-static GLuint circle_tex[2], pal_tex, rings_tex;
+static GLuint pal_tex, rings_tex;
 static int uScrn_location, uOver_location, uWave_location, uSize_location;
 
 static float color[256][4];
@@ -268,37 +243,6 @@ void draw_doit()
 	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
 	glUseProgram(doit_program.program);
 	u2gl_draw_triangle_strip(&doit_program, fb_obj, 4);
-}
-
-/* An 8-bit texture of a 320x200 ring picture, one pixel per byte: the
-   color bits of bit planes planes, 40 bytes each per row */
-static GLuint ring_texture(const unsigned char *pic, int planes)
-{
-	static unsigned char pix[320 * 200];
-	GLuint tex;
-	int x, y, p;
-
-	for (y = 0; y < 200; y++) {
-		const unsigned char *row = pic + y * 40 * planes;
-
-		for (x = 0; x < 320; x++) {
-			int c = 0;
-
-			for (p = 0; p < planes; p++)
-				c |= ((row[p * 40 + x / 8] >> (7 - x % 8)) & 1) << p;
-			pix[y * 320 + x] = c;
-		}
-	}
-	glGenTextures(1, &tex);
-	glBindTexture(GL_TEXTURE_2D, tex);
-	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE, 320, 200, 0,
-				GL_LUMINANCE, GL_UNSIGNED_BYTE, pix);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	return tex;
 }
 
 /* A ring picture's pixel: the color bits of its planes */
@@ -379,7 +323,6 @@ static void init_rings(void)
 
 static void init_vga(void)
 {
-	extern const unsigned char circle[], circle2[];
 	GLuint v, f;
 
 	v = u2gl_compile_vertex_shader(vertex_shader);
@@ -388,12 +331,8 @@ static void init_vga(void)
 	u2gl_projection(0, view_width, 0, view_height, &vga_program);
 
 	glUseProgram(vga_program.program);
-	glUniform1i(glGetUniformLocation(vga_program.program, "uCircle"), 1);
-	glUniform1i(glGetUniformLocation(vga_program.program, "uCircle2"), 2);
 	glUniform1i(glGetUniformLocation(vga_program.program, "uPal"), 3);
 	glUniform1i(glGetUniformLocation(vga_program.program, "uRings"), 4);
-	glUniform1f(glGetUniformLocation(vga_program.program, "uVga"),
-								vga_look());
 	uScrn_location = glGetUniformLocation(vga_program.program, "uScrn");
 	uOver_location = glGetUniformLocation(vga_program.program, "uOver");
 	uWave_location = glGetUniformLocation(vga_program.program, "uWave");
@@ -401,8 +340,6 @@ static void init_vga(void)
 
 	/* not on unit 0, where the doit effect's framebuffer texture is */
 	glActiveTexture(GL_TEXTURE1);
-	circle_tex[0] = ring_texture(circle, 3);
-	circle_tex[1] = ring_texture(circle2, 1);
 	init_rings();
 	glActiveTexture(GL_TEXTURE1);
 
@@ -428,10 +365,6 @@ void draw_interference(const unsigned char *pal, int scrnx, int scrny,
 
 	glBindFramebuffer(GL_FRAMEBUFFER, 0);
 	glUseProgram(vga_program.program);
-	glActiveTexture(GL_TEXTURE1);
-	glBindTexture(GL_TEXTURE_2D, circle_tex[0]);
-	glActiveTexture(GL_TEXTURE2);
-	glBindTexture(GL_TEXTURE_2D, circle_tex[1]);
 	glActiveTexture(GL_TEXTURE3);
 	glBindTexture(GL_TEXTURE_2D, pal_tex);
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);

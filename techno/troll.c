@@ -95,8 +95,9 @@ static void tsetpalarea(const unsigned char *p, int start, int count)
 		vga_outp(0x3c9, p[a]);
 }
 
-/* the pel panning for xpos (the start, xpos / 4, went in before the
-   retrace) */
+/* the pel panning for xpos, with the start (xpos / 4) before the
+   retrace: vga_frame shows the VGA as it is then (the original's went in
+   just after it, for the frame it began) */
 static void setpan(int xpos)
 {
 	vga_inp(0x3da);
@@ -184,8 +185,8 @@ static void troll_vga(void)
 		else
 			xposa++;
 		vga_outpw(0x3d4, 0x0d | (xpos / 4) << 8);
-		count -= vga_frame();
 		setpan(xpos);
+		count -= vga_frame();
 	}
 	count = 50;
 	c = 0;
@@ -199,8 +200,8 @@ static void troll_vga(void)
 		xpos = 320 + sin1024[ripple & 1023] / ripplep;
 		ripple += ripplep + 100;
 		vga_outpw(0x3d4, 0x0d | (xpos / 4) << 8);
-		count -= vga_frame();
 		setpan(xpos);
+		count -= vga_frame();
 		if (c < 16) {
 			tsetpalarea(tpalfade + c * 768, 0, 256);
 			c++;
@@ -214,8 +215,8 @@ static void troll_vga(void)
 		if (a > -6 && a < 16)
 			break;
 		vga_outpw(0x3d4, 0x0d | (xpos / 4) << 8);
-		count -= vga_frame();
 		setpan(xpos);
+		count -= vga_frame();
 	}
 }
 
