@@ -304,7 +304,9 @@ static int u2a_vga(void)
 	   it's set here, and the landscape put in all four pages, as the
 	   part leaves them */
 	vid_init(1);
-	memcpy(vga_dac,scenem+16,768);
+	/* the released U2A.EXE: at the start of a retrace (the source's
+	   outp loop set it at once) */
+	vid_setpal(scenem+16);
 	for(a=0;a<4;a++)
 	{
 		vid_setswitch(a,-1);
