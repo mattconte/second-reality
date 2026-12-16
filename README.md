@@ -32,6 +32,12 @@ or set `CLAUDEMOD=<its directory>`. Without it the demo runs **silently**:
 `common/music_stub.c` reads the modules and keeps their time, so the parts
 still sync to where the music would be.
 
+Run fast (`-u`, or holding Space), the music is sped up to follow the demo
+with its pitch kept by [fastsound](https://github.com/mattconte/fastsound).
+`make` uses a clone beside this repository (`../fastsound`) if there is one,
+or else downloads its two source files into `build/` the first time; set
+`FASTSOUND=<its src directory>` to use another copy.
+
 ## Running
 
     ./second              the whole demo

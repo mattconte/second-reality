@@ -12,7 +12,10 @@
 # a directory with xmplayer.h and its sources; its music overlay, O,
 # modoverlay.cpp, draws with font5x7.h, the copy in claudemod or else one in FONT5X7, by default
 # font5x7 beside claudemod). Without it, the demo runs silent:
-# common/music_stub.c keeps the music's time so the parts still sync.
+# common/music_stub.c keeps the music's time so the parts still sync. With
+# it, fast (-u, Space) plays the music time-stretched with fastsound
+# (FASTSOUND, a directory with fastsound.c and fastsound.h: ../fastsound/src
+# if it's there, else they're downloaded into build/ the first time).
 #
 #   make                   build everything
 #   make CLAUDEMOD=        build without the replayer, even if it's there
@@ -47,6 +50,8 @@ STB_DIR		?= $(firstword $(wildcard ../sdk/stb) $(B)/stb)
 STB_URL		:= https://raw.githubusercontent.com/nothings/stb/master/stb_image.h
 
 # The music: claudemod's replayer, or the stub
+FASTSOUND	?= $(firstword $(patsubst %/fastsound.h,%,$(wildcard ../fastsound/src/fastsound.h)) $(B)/fastsound-src)
+FASTSOUND_URL	:= https://raw.githubusercontent.com/mattconte/fastsound/main/src
 CLAUDEMOD	?= $(patsubst %/xmplayer.h,%,$(wildcard ../claudemod/xmplayer.h))
 ifneq ($(CLAUDEMOD),)
 FONT5X7		?= $(firstword $(patsubst %/font5x7.h,%,$(wildcard $(CLAUDEMOD)/font5x7.h)) $(CLAUDEMOD)/../font5x7)
@@ -54,6 +59,7 @@ MUSIC_OBJS	:= $(B)/common/music.o $(B)/common/music_overlay.o \
 		   $(patsubst $(CLAUDEMOD)/%.cpp,$(B)/claudemod/%.o,\
 		   $(addprefix $(CLAUDEMOD)/,xmmodule.cpp modmodule.cpp \
 		   s3mmodule.cpp xmplayer.cpp modoverlay.cpp))
+MUSIC_OBJS	+= $(B)/fastsound/fastsound.o
 LDLIBS		+= -lc++
 else
 MUSIC_OBJS	:= $(B)/common/music_stub.o
@@ -163,8 +169,14 @@ $(B)/%.o: %.c
 
 $(B)/common/music.o $(B)/common/music_overlay.o: $(B)/common/%.o: common/%.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) -I$(CLAUDEMOD) -I$(FONT5X7) $(WARNINGS) $(OPTS) \
-		$(CFLAGS) -std=c++14 -c -o $@ $<
+	$(CXX) $(CPPFLAGS) -I$(CLAUDEMOD) -I$(FONT5X7) -I$(FASTSOUND) \
+		$(WARNINGS) $(OPTS) $(CFLAGS) -std=c++14 -c -o $@ $<
+
+$(B)/common/music.o: | $(FASTSOUND)/fastsound.h
+
+$(B)/fastsound/fastsound.o: $(FASTSOUND)/fastsound.c $(FASTSOUND)/fastsound.h
+	@mkdir -p $(@D)
+	$(CC) $(CPPFLAGS) $(WARNINGS) $(OPTS) $(CFLAGS) -std=c99 -c -o $@ $<
 
 $(B)/claudemod/%.o: $(CLAUDEMOD)/%.cpp
 	@mkdir -p $(@D)
@@ -181,6 +193,10 @@ $(B)/common/resource.o: | $(STB_DIR)/stb_image.h
 $(B)/stb/stb_image.h:
 	@mkdir -p $(@D)
 	curl -fsSL -o $@.tmp $(STB_URL) && mv $@.tmp $@
+
+$(B)/fastsound-src/fastsound.c $(B)/fastsound-src/fastsound.h:
+	@mkdir -p $(@D)
+	curl -fsSL -o $@.tmp $(FASTSOUND_URL)/$(@F) && mv $@.tmp $@
 
 clean:
 	rm -rf $(B) second parts $(foreach p,$(PROGRAMS),$($(p)_DIR)/$(p))
